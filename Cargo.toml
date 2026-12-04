@@ -1,0 +1,18 @@
+[package]
+name = "dinov2-engine"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ort = "=2.0.0-rc.10"
+image = "0.25"
+anyhow = "1"
+walkdir = "2.5.1"
+serde = { version = "1.0.229", features = ["derive"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

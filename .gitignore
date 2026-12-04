@@ -1,0 +1,42 @@
+# Rust build artifacts
+target/
+
+# Node.js
+node_modules/
+dist/
+.vite/
+
+# ONNX model files
+/models/*.onnx
+/models/*.onnx_data
+
+# Generated scan results
+/output/
+
+# SQLite cache
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+.venv/
+
+# Logs
+*.log
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini

@@ -1,145 +1,338 @@
-# DINOv2-Small ONNX — Run & Test Guide
+# Image Intelligence
 
-## 1. Overview
+A local AI-powered image intelligence platform for visual similarity search, duplicate candidate discovery, image clustering, and image organization, built with Rust, ONNX Runtime, Tauri, and Vue.
 
-Run the standalone `dinov2-engine` Rust project on Windows using Git Bash. The engine loads a local DINOv2-Small ONNX model, extracts a normalized 384-dimensional image embedding, and calculates cosine similarity between two images.
+The current implementation uses DINOv2-Small to extract image embeddings and group visually similar images locally. Image analysis does not require a cloud AI service.
 
-- Project: `C:/Projects/Personal/dinov2-engine`
-- Model: `models/dinov2-small.onnx`
-- Runtime: Rust + ONNX Runtime (CPU by default)
-- Shell: Git Bash
+## Features
 
-## 2. Open the project
+- DINOv2-Small ONNX inference with normalized 384-dimensional embeddings.
+- Single-image embedding extraction and pairwise cosine similarity.
+- Recursive folder scanning and automatic visual similarity clustering.
+- Desktop UI with image previews, group galleries, and scan progress.
+- Reference image similarity, group average/minimum similarity, and pairwise similarity matrices.
+- Persistent SQLite embedding cache keyed by image content, model checksum, and feature version.
+- SHA-256 content hashing and lazy model initialization.
+- Re-clustering from in-memory embeddings without repeating neural network inference.
+- Standalone CLI and CSV export for folder scan results.
+
+HNSW vector search, additional AI models, and dedicated exact-duplicate reporting are planned, not currently implemented. DINOv2 similarity alone does not establish file equality or character identity.
+
+## 1. Technology Stack
+
+| Component           | Technology                         |
+| ------------------- | ---------------------------------- |
+| Core engine         | Rust (edition 2024)                |
+| Inference           | ONNX Runtime via `ort` 2.0.0-rc.10 |
+| AI model            | DINOv2-Small                       |
+| Image preprocessing | Rust `image` crate                 |
+| Persistent cache    | SQLite via `rusqlite`              |
+| Content hashing     | SHA-256                            |
+| Desktop framework   | Tauri 2                            |
+| Frontend            | Vue 3, TypeScript, Vite            |
+| Package managers    | Cargo, npm                         |
+
+## 2. Prerequisites (Windows)
+
+The current development workflow targets Windows 11 x64 using Git Bash and the Rust MSVC toolchain. Other platforms have not been verified.
+
+Install the following before cloning:
+
+| Requirement                                        | Installation                                               |
+| -------------------------------------------------- | ---------------------------------------------------------- |
+| Git for Windows (includes Git Bash)                | https://git-scm.com/download/win                           |
+| Visual Studio C++ Build Tools                      | https://visualstudio.microsoft.com/visual-cpp-build-tools/ |
+| Microsoft Edge WebView2 Runtime                    | https://developer.microsoft.com/microsoft-edge/webview2/   |
+| Rust stable (MSVC toolchain, edition 2024 support) | https://rustup.rs/                                         |
+| Node.js LTS and npm                                | https://nodejs.org/en/download                             |
+
+When installing Visual Studio Build Tools, select **Desktop development with C++**, including MSVC x64/x86 build tools and a Windows SDK. WebView2 is usually already available on Windows 11; install it if missing. See the [official Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+Node.js 24 LTS is a suggested development baseline, subject to the project's `package.json` requirements. No global Tauri CLI, Python, PyTorch, Transformers, or separate SQLite installation is required for the current setup. Cargo may download native ONNX Runtime binaries during the first build when the default download features are enabled.
+
+Open a new Git Bash window after installation and verify:
 
 ```bash
-cd /c/Projects/Personal/dinov2-engine
-pwd
-```
-
-Check the Rust environment and model file:
-
-```bash
+git --version
 rustc --version
 cargo --version
+rustup show active-toolchain
+node --version
+npm --version
+```
+
+For Windows x64, the Rust toolchain should target `x86_64-pc-windows-msvc`. If necessary:
+
+```bash
+rustup toolchain install stable-x86_64-pc-windows-msvc
+rustup default stable-x86_64-pc-windows-msvc
+```
+
+## 3. Clone the Repository
+
+Choose any directory for your local checkout:
+
+```bash
+git clone https://github.com/Harold-Luong/image-intelligence.git
+cd image-intelligence
+```
+
+If the repository is private, authenticate using a GitHub account with access. The local directory does not have to be named `dinov2-engine`; the Rust crate keeps that name for now.
+
+All commands below use Git Bash. Unless specified otherwise, run them from the repository root.
+
+## 4. Download the DINOv2 ONNX Model
+
+The model is not intended to be committed to Git. Download it separately after cloning.
+
+- Original model: [facebook/dinov2-small](https://huggingface.co/facebook/dinov2-small)
+- ONNX conversion: [onnx-community/dinov2-small-ONNX](https://huggingface.co/onnx-community/dinov2-small-ONNX)
+- Model variant: full-size `onnx/model.onnx` (approximately 88.5 MB)
+- Expected local path: `models/dinov2-small.onnx`
+
+The following URL pins the model to a specific Hugging Face revision for reproducibility:
+
+```bash
+mkdir -p models
+curl -fL --retry 3 -o models/dinov2-small.onnx \
+  https://huggingface.co/onnx-community/dinov2-small-ONNX/resolve/08c606e3123472a388efa59181b677d428f69bbd/onnx/model.onnx
+```
+
+Verify the downloaded file:
+
+```bash
 ls -lh models/dinov2-small.onnx
+printf '%s\n' '6266c3cd72db6953cecdcbfeab9422a9f783d96f1a4e296ba70ffbac43b54a18  models/dinov2-small.onnx' | sha256sum -c -
 ```
 
-## 3. Check and build
+Expected checksum result:
 
-Check source code for compilation errors:
+```text
+models/dinov2-small.onnx: OK
+```
+
+If the checksum fails, download the model again. Do not substitute a quantized or differently exported model without checking compatibility with the Rust engine. See the [model file and published checksum](https://huggingface.co/onnx-community/dinov2-small-ONNX/blob/08c606e3123472a388efa59181b677d428f69bbd/onnx/model.onnx).
+
+## 5. Build and Test the Rust Engine
+
+From the repository root:
 
 ```bash
-cargo check
+cargo check --lib
+cargo build --release --bin dinov2-engine
 ```
 
-Build the optimized release executable:
+Cargo downloads and builds dependencies automatically. The first build requires internet access unless all dependencies and native runtime binaries are already cached.
 
-```bash
-cargo build --release
-```
-
-Check the executable:
+Verify the executable:
 
 ```bash
 ls -lh target/release/dinov2-engine.exe
 ```
 
-## 4. Prepare test images
+### 5.1. Prepare test images
+
+Use any two local images. Replace the example paths with actual files on your machine:
 
 ```bash
-IMG1="/c/Users/trong/Pictures/Screenshots/images(1).jpg"
-IMG2="/c/Users/trong/Pictures/Screenshots/images(2).jpg"
-
+IMG1="/c/path/to/image1.jpg"
+IMG2="/c/path/to/image2.jpg"
 ls -lh "$IMG1" "$IMG2"
 ```
 
-Keep the double quotes when passing filenames containing spaces or parentheses. These variables exist in the current Git Bash session only.
+Keep paths quoted, especially when filenames contain spaces or parentheses.
 
-## 5. Run inference
-
-### 5.1. Extract the embedding of one image
+### 5.2. Extract an embedding
 
 ```bash
-cargo run --release -- "$IMG1"
+cargo run --release --bin dinov2-engine -- "$IMG1"
 ```
 
-Expected output fields:
+Expected fields include model loading time, inference time, embedding size (`384`), and the first ten embedding values.
 
-- `Model loaded`: Model initialization time.
-- `Inference time`: Preprocessing and inference time for the first image, including embedding normalization.
-- `Embedding size`: Expected value is `384`.
-- `First 10 values`: First ten elements of the normalized embedding.
-
-### 5.2. Compare two images
+### 5.3. Compare two images
 
 ```bash
-cargo run --release -- "$IMG1" "$IMG2"
+cargo run --release --bin dinov2-engine -- "$IMG1" "$IMG2"
 ```
 
-The output includes `Cosine similarity`. Higher scores indicate more similar embedding directions; the theoretical range is -1 to 1. A score is not a probability or a percentage of matching content.
-
-### 5.3. Run the executable directly
-
-After building, Cargo is not needed to launch the executable:
+After building, the executable can also be launched directly:
 
 ```bash
 ./target/release/dinov2-engine.exe "$IMG1" "$IMG2"
 ```
 
-Run from the project root because the current CLI loads the model using the relative path `models/dinov2-small.onnx`.
+Run the CLI from the repository root because the current implementation uses a relative model path. Cosine similarity theoretically ranges from -1 to 1; higher values mean more aligned embeddings, not a probability or percentage of matching content.
 
-## 6. Test cases
-
-### TC01 — Single-image inference
+### 5.4. Scan a folder via CLI
 
 ```bash
-./target/release/dinov2-engine.exe "$IMG1"
+IMG_DIR="/c/path/to/images"
+cargo run --release --bin scan -- "$IMG_DIR" 0.80
 ```
 
-Expected: execution succeeds and `Embedding size: 384` appears.
+The existing folder scan CLI recursively discovers supported image files, extracts features, compares embeddings, and groups similar images. Generated reports include:
 
-### TC02 — Identical image
+```text
+output/groups.csv
+output/similarity.csv
+```
+
+The CLI scanner is a separate entry point; do not assume it uses the Desktop UI's SQLite cache or in-memory snapshot unless the implementation has been refactored to share them.
+
+## 6. Run the Desktop Application
+
+From the repository root:
 
 ```bash
-./target/release/dinov2-engine.exe "$IMG1" "$IMG1"
+cd desktop
+npm ci
 ```
 
-Expected: cosine similarity is approximately `1.0` (allow for floating-point error).
+`npm ci` installs the versions recorded in `package-lock.json`. If the lockfile is missing, use `npm install` instead.
 
-### TC03 — Compare two images
+Verify the frontend and local Tauri CLI:
 
 ```bash
-./target/release/dinov2-engine.exe "$IMG1" "$IMG2"
+npm run tauri -- --version
+npm run build
 ```
 
-Expected: a finite similarity score, approximately within `[-1, 1]`. No fixed score is required until the actual image content has been evaluated.
-
-### TC04 — Reverse image order
+Check the Rust backend:
 
 ```bash
-./target/release/dinov2-engine.exe "$IMG2" "$IMG1"
+cd src-tauri
+cargo check
+cd ..
 ```
 
-Expected: approximately the same similarity as TC03.
-
-### TC05 — Missing image
+Launch the desktop app in development mode:
 
 ```bash
-./target/release/dinov2-engine.exe "./nonexistent-image.jpg"
-echo $?
+npm run tauri dev
 ```
 
-Expected: a file-loading error and a non-zero exit status, assuming the model loads successfully and the test file does not exist.
-
-### TC06 — Measure total execution time
+For optimized inference and clustering in development:
 
 ```bash
-time ./target/release/dinov2-engine.exe "$IMG1" "$IMG2"
+npm run tauri dev -- --release
 ```
 
-`real` is total elapsed wall-clock time, including process startup, model loading and both images. The current CLI's `Inference time` field measures only the first image. Repeat the command to observe variation; each invocation loads a new model session.
+The existing Tauri Dialog plugin and asset protocol configuration should already be included in the source. Do not re-add the plugin or change its permissions on a fresh checkout unless required by an actual configuration issue.
 
-## 7. Rust automated tests and formatting
+### 6.1. Compare Images
+
+1. Open the desktop application.
+2. Select Image A and Image B.
+3. Click **Compare Images**.
+4. Review both images, the cosine similarity score, and execution time.
+
+### 6.2. Folder Scanner
+
+1. Click **Browse** and choose a local image directory.
+2. Set the similarity threshold (start with `0.80`).
+3. Click **Start Scan**.
+4. Review scan progress, image groups, group statistics, and warnings.
+5. Expand **View Similarity Matrix** to inspect pairwise scores for a supported group size.
+6. Optionally hide single-image groups.
+
+For initial testing, use a directory containing around 20–100 images. The current Desktop scanner is limited to 500 discovered images.
+
+### 6.3. Embedding Cache and Re-clustering
+
+The first scan stores successfully extracted embeddings in a local SQLite database. Subsequent scans can reuse these embeddings when the image content and model/feature version match.
+
+| UI field or action | Meaning                                                                       |
+| ------------------ | ----------------------------------------------------------------------------- |
+| Cache Hits         | Images whose embeddings were reused during the last scan                      |
+| New Embeddings     | Images whose embeddings were newly extracted and saved during the last scan   |
+| Start Scan         | Discover files, check cache, infer missing embeddings, and cluster            |
+| Apply Threshold    | Re-cluster the last successful scan's embeddings in RAM without new inference |
+
+To test:
+
+1. Scan a folder for the first time.
+2. Scan it again without changing the files. Expect zero new embeddings and all valid processed images to be cache hits, assuming the model and feature version have not changed.
+3. Change the threshold and click **Apply Threshold**. This does not reread image files or run the model.
+4. Restart the app and scan again to verify the persistent cache.
+
+Cache statistics shown after re-clustering describe the last scan, not the number of inferences performed by the re-clustering operation. If files have been added, removed, or changed, use **Start Scan** rather than **Apply Threshold**.
+
+## 7. Understanding Similarity Scores
+
+The engine extracts a normalized 384-dimensional CLS embedding from each image. Cosine similarity is calculated as the dot product of two normalized embeddings.
+
+| Field              | Meaning                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| Reference Image    | The first assigned image in a group; not necessarily the highest-quality image             |
+| Image Similarity   | Similarity to the reference image                                                          |
+| Average Similarity | Mean similarity across distinct image pairs within the group                               |
+| Minimum Similarity | Lowest similarity across distinct image pairs within the group                             |
+| Similarity Matrix  | Pairwise cosine similarity values                                                          |
+| Threshold          | Minimum similarity required between group members by the current greedy grouping algorithm |
+
+Singleton groups have no pairwise average or minimum. The reference image is displayed with score `1.0000`. Other scores rounded to `1.0000` do not prove that two image files are identical.
+
+The following thresholds are only starting points for experimentation:
+
+| Threshold | Intended use                                              |
+| --------- | --------------------------------------------------------- |
+| 0.95      | Very strict visual similarity                             |
+| 0.80      | General visual similarity grouping                        |
+| 0.60      | Broader grouping with a greater risk of unrelated matches |
+
+Calibrate these thresholds against your own dataset. DINOv2 can respond to composition, background, pose, and visual style; it is not a dedicated identity recognition or exact-copy detector.
+
+## 8. Local Data and Project Structure
+
+```text
+image-intelligence/
+├── Cargo.toml
+├── Cargo.lock
+├── README.md
+├── .gitignore
+├── models/
+│   └── dinov2-small.onnx       # downloaded separately
+├── output/                    # generated CLI CSV reports
+├── src/
+│   ├── lib.rs
+│   ├── main.rs
+│   ├── model.rs
+│   ├── preprocess.rs
+│   ├── embedding_cache.rs
+│   ├── folder_scan.rs
+│   └── bin/
+│       └── scan.rs
+└── desktop/
+    ├── package.json
+    ├── package-lock.json
+    ├── src/
+    │   ├── App.vue
+    │   └── components/
+    │       └── FolderScanner.vue
+    └── src-tauri/
+        ├── Cargo.toml
+        ├── Cargo.lock
+        ├── tauri.conf.json
+        └── src/
+            ├── lib.rs
+            ├── commands.rs
+            └── scan_commands.rs
+```
+
+The above tree shows the main known components, not every generated or auxiliary file. The persistent Desktop cache is stored in `embeddings.db` inside Tauri's application data directory, not in the repository. On Windows this is normally under `%APPDATA%/<app-identifier>/`; the identifier is defined in `desktop/src-tauri/tauri.conf.json`.
+
+To locate the cache from Git Bash after the first successful scan:
+
+```bash
+find "$APPDATA" -name 'embeddings.db' 2>/dev/null
+```
+
+Build artifacts (`target/`, `node_modules/`, `dist/`), model binaries, generated CSV files, and local database files should remain outside version control. Commit dependency lockfiles for reproducible builds.
+
+## 9. Testing and Verification
+
+From the repository root:
 
 ```bash
 cargo fmt --check
@@ -147,19 +340,103 @@ cargo test
 cargo test --release
 ```
 
-`cargo test` only executes tests already defined in the source. The initial sample implementation has no dedicated automated tests; a successful run showing `0 tests` does not verify inference or similarity quality. Use the manual test cases above for now.
-
-## 8. Quick run
+From `desktop/`:
 
 ```bash
-cd /c/Projects/Personal/dinov2-engine
-cargo run --release -- "/c/Users/trong/Pictures/Screenshots/a1.png" "/c/Users/trong/Pictures/Screenshots/t2.png"
+npm run build
+cd src-tauri
+cargo check
 ```
 
-## 9. Notes
+Return to the repository root for CLI tests. A successful Cargo test run with zero tests does not establish inference correctness; the following manual smoke tests are also necessary.
 
-- No Python, PyTorch or Transformers runtime is required.
-- Build-time dependency downloads may require internet access. Inference uses the local model and installed runtime.
-- The CLI currently supports one image or a pair of images; folder scanning, batching and clustering are not implemented in the sample.
-- DINOv2 embeddings measure visual similarity, not guaranteed identity matching. Calibrate thresholds using representative image pairs.
-- Commands and expected results are based on the sample project design; they have not been executed on the target Windows machine.
+| Test | Action                            | Expected result                                        |
+| ---- | --------------------------------- | ------------------------------------------------------ |
+| TC01 | Run single-image inference        | Embedding size is 384                                  |
+| TC02 | Compare an image with itself      | Score approximately 1.0                                |
+| TC03 | Compare two valid images          | Finite cosine similarity, approximately within [-1, 1] |
+| TC04 | Reverse image order               | Approximately the same score                           |
+| TC05 | Pass a missing image              | File error and non-zero CLI exit status                |
+| TC06 | Scan a folder from Desktop        | Progress and grouped image results                     |
+| TC07 | Repeat an unchanged folder scan   | All valid images reused; zero new embeddings           |
+| TC08 | Apply a different threshold       | Re-clustering without inference                        |
+| TC09 | Restart app and rescan            | Persistent cache reused                                |
+| TC10 | Add a previously unseen image     | New embedding for that content only                    |
+| TC11 | Rename or move an unchanged image | Existing content-based embedding reused                |
+| TC12 | Modify image content              | Cache lookup for the new hash; inference if absent     |
+| TC13 | Expand a small group's matrix     | Symmetric pairwise scores; diagonal 1.0                |
+
+Example CLI smoke tests:
+
+```bash
+./target/release/dinov2-engine.exe "$IMG1" "$IMG1"
+./target/release/dinov2-engine.exe "$IMG1" "$IMG2"
+./target/release/dinov2-engine.exe "$IMG2" "$IMG1"
+./target/release/dinov2-engine.exe "./nonexistent-image.jpg"
+echo $?
+```
+
+To measure total CLI execution time:
+
+```bash
+time ./target/release/dinov2-engine.exe "$IMG1" "$IMG2"
+```
+
+The shell's `real` time includes process startup, model loading, and both images. The current CLI's `Inference time` field measures the first image only.
+
+## 10. Troubleshooting
+
+### `tauri` is not recognized
+
+Run these commands inside `desktop/`:
+
+```bash
+npm ci
+npm run tauri -- --version
+```
+
+If there is no lockfile, use `npm install`. If the CLI dependency itself is missing from `package.json`, restore it with `npm install -D @tauri-apps/cli@2` and review the dependency changes. No global CLI installation is necessary.
+
+### `link.exe` not found or MSVC build errors
+
+Install the C++ Build Tools and Windows SDK described in the prerequisites. Reopen your terminal and verify that the Rust toolchain targets MSVC.
+
+### Model file not found or cannot be loaded
+
+Check `models/dinov2-small.onnx` and its SHA-256. Run the CLI from the repository root. The Desktop development backend resolves the model from its source checkout using a compile-time manifest directory; do not move a built desktop executable to another machine and expect it to locate the model automatically.
+
+### `ort-sys v2.0.0-rc.10` / `DirectML.dll` / Windows path error
+
+If the build fails specifically with a missing destination path while copying or linking `DirectML.dll`, a workaround previously used during development is to create the expected build subdirectories before rebuilding:
+
+```bash
+cd desktop/src-tauri
+mkdir -p target/debug/build/examples target/debug/build/deps
+cargo build
+```
+
+Use this only for the matching error and default debug target layout. This is a workaround, not a universal fix for `ort-sys` errors. If it fails, inspect the full build log and verify native runtime downloads, compiler configuration, and the actual Cargo target directory. Avoid deleting the entire build cache as the first troubleshooting step.
+
+### Image thumbnails do not appear
+
+Use the application's file or directory picker. Verify that the Tauri asset protocol is enabled and that the existing dialog/asset scope and CSP configuration permit loading the selected images. Do not grant unrestricted access to all disks merely to fix preview errors.
+
+## 11. Current Limitations and Roadmap
+
+- The Desktop scanner currently supports up to 500 images per scan.
+- Greedy all-pairs-based clustering has quadratic worst-case comparison cost and can depend on processing order.
+- Similarity matrices are returned only for groups of at most 30 images.
+- SHA-256 cache lookup still reads image file contents on each new scan.
+- DINOv2 is the only integrated AI model at present.
+- A portable production installer and bundled model resource resolution have not been verified. Development mode from the source checkout is the supported setup in this guide.
+- Planned: HNSW candidate search, scalable gallery/thumbnail caching, dedicated duplicate reporting, additional visual models, and benchmarking on larger libraries.
+
+## 12. References
+
+- [DINOv2](https://github.com/facebookresearch/dinov2)
+- [DINOv2-Small model](https://huggingface.co/facebook/dinov2-small)
+- [ONNX model conversion](https://huggingface.co/onnx-community/dinov2-small-ONNX)
+- [ONNX Runtime](https://onnxruntime.ai/)
+- [Rust ort 2.0.0-rc.10](https://docs.rs/crate/ort/2.0.0-rc.10)
+- [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/)
+- [Vue](https://vuejs.org/)

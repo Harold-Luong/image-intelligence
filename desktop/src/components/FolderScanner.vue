@@ -1,24 +1,12 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import {
-    invoke,
-    Channel,
-    convertFileSrc,
-} from "@tauri-apps/api/core";
+import { computed, ref } from "vue";
+import { invoke, Channel, convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import AppIcon from "./AppIcon.vue";
+import ImagePreview from "./ImagePreview.vue";
 
-interface ScanProgress {
-    phase: string;
-    processed: number;
-    total: number;
-    failed: number;
-}
-
-interface ImageResult {
-    path: string;
-    similarity: number;
-}
-
+interface ScanProgress { phase: string; processed: number; total: number; failed: number }
+interface ImageResult { path: string; similarity: number }
 interface ImageGroup {
     id: number;
     representative: string;
@@ -27,635 +15,203 @@ interface ImageGroup {
     similarity_matrix: number[][] | null;
     images: ImageResult[];
 }
-
 interface ScanResult {
-    total: number;
-    processed: number;
-    failed: number;
-    elapsed_ms: number;
-    threshold: number;
-    groups: ImageGroup[];
-    errors: string[];
-    cache_hits: number;
-    inferred: number;
+    total: number; processed: number; failed: number; elapsed_ms: number; threshold: number;
+    groups: ImageGroup[]; errors: string[]; cache_hits: number; inferred: number;
 }
 
 const directory = ref("");
 const threshold = ref(0.8);
 const loading = ref(false);
+const operation = ref<"scan" | "recluster">("scan");
+const resultOperation = ref<"scan" | "recluster">("scan");
 const error = ref("");
 const result = ref<ScanResult | null>(null);
-
-const progress = ref<ScanProgress>({
-    phase: "idle",
-    processed: 0,
-    total: 0,
-    failed: 0,
-});
-
-const hideSingletons = ref(false);
+const previewPath = ref("");
+const progress = ref<ScanProgress>({ phase: "idle", processed: 0, total: 0, failed: 0 });
+const hideSingletons = ref(true);
+const visibleGroups = computed(() => (result.value?.groups ?? []).filter(
+    (group) => !hideSingletons.value || group.images.length > 1
+));
+const visibleImages = computed(() => visibleGroups.value.reduce((sum, group) => sum + group.images.length, 0));
+const thresholdChanged = computed(() => result.value !== null && Math.abs(threshold.value - result.value.threshold) > 0.00001);
+const phaseLabel = computed(() => ({
+    scanning: "Đang tìm ảnh trong thư mục", loading_cache: "Đang kiểm tra dữ liệu đã lưu",
+    loading_model: "Đang khởi động bộ phân tích", inference: "Đang phân tích ảnh",
+    clustering: "Đang nhóm các ảnh tương đồng", completed: "Hoàn tất", failed: "Không thể hoàn tất",
+}[progress.value.phase] || "Đang xử lý"));
+const progressPercent = computed(() => progress.value.total ? Math.round(progress.value.processed / progress.value.total * 100) : 0);
+const presets = [{ value: 0.6, label: "Rộng" }, { value: 0.8, label: "Cân bằng" }, { value: 0.95, label: "Rất giống" }];
 
 async function selectFolder() {
+    if (loading.value) return;
     try {
-        const selected = await open({
-            directory: true,
-            multiple: false,
-            recursive: true,
-        });
-
-        if (typeof selected === "string") {
+        const selected = await open({ directory: true, multiple: false, recursive: true });
+        if (typeof selected === "string" && selected !== directory.value) {
             directory.value = selected;
             result.value = null;
             error.value = "";
         }
-    } catch (e) {
-        error.value = String(e);
-    }
+    } catch (e) { error.value = String(e); }
 }
 
 async function startScan() {
     if (!directory.value || loading.value) return;
-
+    operation.value = "scan";
     loading.value = true;
     result.value = null;
     error.value = "";
-
-    progress.value = {
-        phase: "scanning",
-        processed: 0,
-        total: 0,
-        failed: 0,
-    };
-
-    const onProgress = new Channel<ScanProgress>();
-
-    onProgress.onmessage = (message) => {
-        progress.value = message;
-    };
-
+    progress.value = { phase: "scanning", processed: 0, total: 0, failed: 0 };
     try {
-        result.value = await invoke<ScanResult>(
-            "scan_images",
-            {
-                directory: directory.value,
-                threshold: threshold.value,
-                onProgress,
-            }
-        );
-
+        const onProgress = new Channel<ScanProgress>();
+        onProgress.onmessage = (message) => { progress.value = message; };
+        result.value = await invoke<ScanResult>("scan_images", {
+            directory: directory.value, threshold: threshold.value, onProgress,
+        });
+        resultOperation.value = "scan";
         progress.value.phase = "completed";
-    } catch (e) {
-        error.value = String(e);
-        progress.value.phase = "failed";
-    } finally {
-        loading.value = false;
-    }
+    } catch (e) { error.value = String(e); progress.value.phase = "failed"; }
+    finally { loading.value = false; }
 }
 
 async function reclusterImages() {
-    if (!result.value || loading.value) return;
-
+    if (!result.value || loading.value || !thresholdChanged.value) return;
+    operation.value = "recluster";
     loading.value = true;
     error.value = "";
-
     progress.value.phase = "clustering";
-
     try {
-        result.value = await invoke<ScanResult>(
-            "recluster_images",
-            {
-                threshold: threshold.value,
-            }
-        );
-
+        result.value = await invoke<ScanResult>("recluster_images", { threshold: threshold.value });
+        resultOperation.value = "recluster";
         progress.value.phase = "completed";
-    } catch (e) {
-        error.value = String(e);
-        progress.value.phase = "failed";
-    } finally {
-        loading.value = false;
-    }
+    } catch (e) { error.value = String(e); progress.value.phase = "failed"; }
+    finally { loading.value = false; }
 }
 
-function fileName(path: string) {
-    return path.split(/[\\/]/).pop() || path;
-}
-
-function similarityLabel(score: number): string {
-    if (score >= 0.9999) return "Nearly Identical";
-    if (score >= 0.95) return "Very High Similarity";
-    if (score >= 0.80) return "High Similarity";
-    if (score >= 0.65) return "Moderate Similarity";
-    if (score >= 0.50) return "Low Similarity";
-
-    return "Weak Similarity";
-}
-
-function similarityColor(score: number): string {
-    if (score >= 0.95) return "#4ade80";
-    if (score >= 0.80) return "#60a5fa";
-    if (score >= 0.65) return "#facc15";
-    if (score >= 0.50) return "#fb923c";
-
-    return "#f87171";
-}
-
-function formatScore(score: number | null): string {
-    return score === null ? "N/A" : score.toFixed(4);
-}
+function fileName(path: string) { return path.split(/[\\/]/).filter(Boolean).pop() || path; }
+function formatScore(score: number | null) { return score === null ? '—' : score.toFixed(4); }
+function scoreColor(score: number) { return score >= 0.95 ? 'var(--accent)' : score >= 0.8 ? 'var(--blue)' : 'var(--amber)'; }
 </script>
 
 <template>
-    <section class="folder-scanner">
-        <header>
-            <h2>Folder Scanner</h2>
-            <p>Automatic visual similarity grouping</p>
-        </header>
-
-        <div class="scanner-panel">
-            <div class="folder-row">
-                <div class="folder-path">
-                    {{ directory || "Select an image folder" }}
-                </div>
-
-                <button :disabled="loading" @click="selectFolder">
-                    Browse
-                </button>
-            </div>
-
-            <div class="threshold-row">
-                <span>Similarity Threshold</span>
-
-                <strong>
-                    {{ threshold.toFixed(2) }}
-                </strong>
-            </div>
-
-            <input v-model.number="threshold" type="range" min="0.30" max="1" step="0.01" :disabled="loading" />
-
-            <button class="scan-button" :disabled="!directory || loading" @click="startScan">
-                {{ loading ? "Processing..." : "Start Scan" }}
-            </button>
-            <button class="recluster-button" :disabled="!result || loading" @click="reclusterImages">
-                Apply Threshold
-            </button>
-
-            <p class="threshold-hint">
-                Regroup existing images without running
-                DINOv2 inference again.
-            </p>
+    <section class="page scan-page" aria-labelledby="scan-heading">
+        <div class="page-heading">
+            <div><p class="eyebrow">KHÁM PHÁ THƯ VIỆN ẢNH</p><h1 id="scan-heading">Khám phá ảnh tương đồng.</h1>
+                <p>Quét thư mục, khám phá ảnh tương đồng và xem chúng theo nhóm.</p></div>
+            <span class="page-number">01 / THƯ VIỆN</span>
         </div>
+        <div class="scan-layout">
+            <aside class="scan-controls" aria-label="Thiết lập quét">
+                <section class="panel setup-panel">
+                    <div class="section-heading"><span class="step-number">01</span><h2>Nguồn ảnh</h2></div>
+                    <button class="folder-picker" :class="{ selected: directory }" :disabled="loading" @click="selectFolder">
+                        <span class="folder-icon"><AppIcon name="folder" :size="28" /></span>
+                        <strong>{{ directory ? fileName(directory) : 'Chọn thư mục ảnh' }}</strong>
+                        <span>{{ directory ? 'Nhấn để đổi thư mục' : 'Bao gồm cả các thư mục con' }}</span>
+                    </button>
+                    <p v-if="directory" class="selected-path" :title="directory">{{ directory }}</p>
+                    <p class="field-note">JPG, PNG, WebP, BMP, TIFF · Tối đa 500 ảnh</p>
+                    <div class="control-divider"></div>
+                    <div class="section-heading"><span class="step-number">02</span><h2>Mức tương đồng</h2></div>
+                    <div class="threshold-value"><label for="similarity-threshold">Ngưỡng nhóm ảnh</label><output for="similarity-threshold">{{ threshold.toFixed(2) }}</output></div>
+                    <input id="similarity-threshold" v-model.number="threshold" type="range" min="0.30" max="1" step="0.01" :disabled="loading" />
+                    <div class="range-labels"><span>0.30 · Rộng hơn</span><span>1.00 · Chặt hơn</span></div>
+                    <div class="preset-row"><button v-for="preset in presets" :key="preset.value"
+                        :class="{ selected: threshold === preset.value }" :aria-pressed="threshold === preset.value"
+                        :disabled="loading" @click="threshold = preset.value">{{ preset.label }}</button></div>
+                    <p class="field-note">Ngưỡng càng cao, các ảnh trong cùng nhóm càng phải giống nhau.</p>
+                    <button class="button primary full-width" :disabled="!directory || loading" @click="startScan">
+                        <span v-if="loading && operation === 'scan'" class="spinner"></span><AppIcon v-else name="grid" :size="18" />
+                        {{ loading && operation === 'scan' ? 'Đang quét…' : result ? 'Quét lại thư mục' : 'Bắt đầu quét' }}
+                        <AppIcon v-if="!loading" name="arrow" :size="18" />
+                    </button>
+                    <template v-if="result">
+                        <button class="button secondary full-width" :disabled="loading || !thresholdChanged" @click="reclusterImages">
+                            <span v-if="loading && operation === 'recluster'" class="spinner"></span><AppIcon v-else name="refresh" :size="16" />
+                            {{ loading && operation === 'recluster' ? 'Đang nhóm lại…' : 'Nhóm lại ảnh' }}
+                        </button>
+                        <p :class="['field-note', { 'pending-note': thresholdChanged }]">
+                            {{ thresholdChanged ? `Chưa áp dụng. Kết quả hiện tại dùng ngưỡng ${result.threshold.toFixed(2)}. ` : '' }}
+                            Nhóm lại theo ngưỡng mới bằng dữ liệu có sẵn, không chạy lại AI.
+                        </p>
+                    </template>
+                </section>
+                <div class="cache-note"><AppIcon name="shield" :size="18" /><div><strong>Quét lần sau nhanh hơn</strong>
+                    <p>Đặc trưng ảnh được lưu trên máy và dùng lại khi ảnh không đổi. Kết quả nhóm chỉ giữ trong phiên hiện tại.</p></div></div>
+            </aside>
 
-        <div v-if="loading" class="scanner-panel">
-            <h3>{{ progress.phase }}</h3>
-
-            <progress :value="progress.processed" :max="progress.total || 1" />
-
-            <p>
-                {{ progress.processed }} /
-                {{ progress.total }} images
-            </p>
-
-            <p>Failed: {{ progress.failed }}</p>
+            <div class="scan-workspace" :aria-busy="loading">
+                <div class="workspace-heading"><div><h2>Kết quả quét</h2><p>{{ result ? `${result.processed} ảnh đã xử lý trong thư mục` : 'Các nhóm ảnh sẽ xuất hiện tại đây' }}</p></div>
+                    <span v-if="result && !loading" class="badge success"><AppIcon name="check" :size="14" /> Hoàn tất</span>
+                    <span v-else class="badge">{{ loading ? 'Đang xử lý' : 'Chưa quét' }}</span>
+                </div>
+                <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
+                <section v-if="loading" class="panel progress-panel" role="status" aria-live="polite">
+                    <div class="card-heading"><strong><span class="spinner"></span> {{ phaseLabel }}</strong>
+                        <span v-if="progress.phase === 'inference'" class="mono">{{ progressPercent }}%</span></div>
+                    <progress v-if="progress.phase === 'inference'" :value="progress.processed" :max="progress.total || 1" aria-label="Tiến độ phân tích" />
+                    <progress v-else aria-label="Đang xử lý" />
+                    <p>{{ operation === 'recluster' ? 'Sử dụng lại đặc trưng ảnh của lần quét hiện tại.' : `${progress.processed} / ${progress.total} ảnh · ${progress.failed} ảnh lỗi` }}</p>
+                </section>
+                <section v-if="!result && !loading" class="panel empty-workspace">
+                    <div class="empty-art" aria-hidden="true"><div class="art-card back"><AppIcon name="image" :size="34" /></div>
+                        <div class="art-card front"><AppIcon name="image" :size="44" /><span></span></div><span class="art-spark"><AppIcon name="spark" :size="18" /></span></div>
+                    <p class="eyebrow">MỘT THƯ VIỆN, NHIỀU KẾT NỐI</p>
+                    <h2>{{ error ? 'Chưa có kết quả quét' : 'Bắt đầu từ thư mục của bạn' }}</h2>
+                    <p>Những ảnh có nội dung và bố cục tương đồng<br class="desktop-break" /> sẽ được đặt cạnh nhau để dễ xem lại.</p>
+                    <button class="button secondary" :disabled="loading" @click="directory ? startScan() : selectFolder()">
+                        <AppIcon :name="directory ? 'grid' : 'folder'" :size="18" />{{ directory ? 'Quét thư mục đã chọn' : 'Chọn thư mục' }}</button>
+                    <div class="empty-steps"><span><b>01</b> Chọn ảnh</span><span><b>02</b> Đặt ngưỡng</span><span><b>03</b> Khám phá nhóm</span></div>
+                </section>
+                <template v-if="result">
+                    <div class="stats-grid">
+                        <article class="stat-card"><span>Ảnh đã xử lý</span><strong>{{ result.processed }}<small> / {{ result.total }}</small></strong></article>
+                        <article class="stat-card"><span>Nhóm hiển thị</span><strong class="accent">{{ visibleGroups.length }}<small> / {{ result.groups.length }}</small></strong></article>
+                        <article class="stat-card"><span>Dùng lại cache</span><strong>{{ result.cache_hits }}<small> ảnh</small></strong></article>
+                        <article class="stat-card"><span>{{ resultOperation === 'recluster' ? 'Thời gian nhóm lại' : 'Thời gian quét' }}</span><strong>{{ (result.elapsed_ms / 1000).toFixed(2) }}<small> s</small></strong></article>
+                    </div>
+                    <div class="scan-summary"><span>Phân tích mới: <b>{{ result.inferred }}</b> ảnh · Lỗi: <b>{{ result.failed }}</b> ảnh <span class="muted">(lần quét gần nhất)</span></span></div>
+                    <div class="results-toolbar"><label class="filter-toggle"><input v-model="hideSingletons" type="checkbox" /> Chỉ nhóm từ 2 ảnh</label>
+                        <span>{{ visibleImages }} ảnh hiển thị <span class="toolbar-dot">·</span> Ngưỡng {{ result.threshold.toFixed(2) }}</span></div>
+                    <div v-if="thresholdChanged" class="pending-banner"><span>Ngưỡng mới {{ threshold.toFixed(2) }} chưa được áp dụng.</span>
+                        <button class="text-button" :disabled="loading" @click="reclusterImages">Nhóm lại ảnh <AppIcon name="arrow" :size="14" /></button></div>
+                    <section v-if="!visibleGroups.length" class="panel empty-filter" role="status">
+                        <AppIcon name="grid" :size="30" /><h3>Chưa có nhóm phù hợp</h3>
+                        <p>{{ hideSingletons ? 'Không có nhóm từ 2 ảnh ở ngưỡng hiện tại. Thử giảm ngưỡng hoặc xem cả ảnh đơn.' : 'Không có nhóm ảnh ở ngưỡng hiện tại.' }}</p>
+                        <button v-if="hideSingletons" class="button secondary" @click="hideSingletons = false">Hiện cả ảnh đơn</button>
+                    </section>
+                    <article v-for="group in visibleGroups" :key="group.id" class="panel group-panel">
+                        <div class="group-heading"><div class="group-title"><span class="group-symbol"><AppIcon name="grid" :size="18" /></span>
+                            <h3>Nhóm {{ String(group.id).padStart(2, '0') }}</h3><span class="badge">{{ group.images.length }} ảnh</span></div>
+                            <div class="group-scores"><span>Trung bình <b>{{ formatScore(group.average_similarity) }}</b></span>
+                                <span>Thấp nhất <b>{{ formatScore(group.minimum_similarity) }}</b></span></div></div>
+                        <div class="gallery"><article v-for="image in group.images" :key="image.path" class="thumbnail-card">
+                            <button class="thumbnail-button" :aria-label="`Xem ảnh ${fileName(image.path)}`" @click="previewPath = image.path">
+                                <img :src="convertFileSrc(image.path)" :alt="fileName(image.path)" loading="lazy" />
+                                <span v-if="image.path === group.representative" class="reference-badge">Ảnh tham chiếu</span>
+                                <span class="expand-badge"><AppIcon name="expand" :size="15" /></span>
+                            </button>
+                            <div class="image-details"><strong class="truncate" :title="image.path">{{ fileName(image.path) }}</strong>
+                                <div><span>{{ image.path === group.representative ? 'Mốc so sánh' : 'So với ảnh tham chiếu' }}</span>
+                                    <b class="mono" :style="{ color: scoreColor(image.similarity) }">{{ image.similarity.toFixed(4) }}</b></div></div>
+                        </article></div>
+                        <details v-if="group.similarity_matrix && group.images.length > 1" class="matrix-panel">
+                            <summary>Ma trận tương đồng <span>So sánh từng cặp ảnh</span></summary>
+                            <div class="matrix-scroll" tabindex="0" :aria-label="`Ma trận nhóm ${group.id}`"><table>
+                                <caption>Điểm cosine của từng cặp ảnh trong nhóm {{ group.id }}</caption>
+                                <thead><tr><th scope="col">Ảnh</th><th v-for="image in group.images" :key="image.path" scope="col" :title="image.path">{{ fileName(image.path) }}</th></tr></thead>
+                                <tbody><tr v-for="(row, i) in group.similarity_matrix" :key="i"><th scope="row" :title="group.images[i]?.path">{{ fileName(group.images[i]?.path ?? '') }}</th>
+                                    <td v-for="(score, j) in row" :key="j" :class="{ diagonal: i === j }" :style="{ color: scoreColor(score) }">{{ score.toFixed(4) }}</td></tr></tbody>
+                            </table></div>
+                        </details>
+                        <p v-else-if="group.images.length > 30" class="matrix-note">Ma trận khả dụng cho nhóm tối đa 30 ảnh.</p>
+                    </article>
+                    <p class="results-footnote">Điểm tương đồng phản ánh đặc trưng thị giác; điểm 1.0000 không xác nhận hai tệp giống hệt nhau.</p>
+                    <details v-if="result.errors.length" class="panel warnings"><summary>{{ result.errors.length }} cảnh báo xử lý</summary>
+                        <p v-for="(message, index) in result.errors" :key="index">{{ message }}</p></details>
+                </template>
+            </div>
         </div>
-
-        <p v-if="error" class="scan-error">
-            {{ error }}
-        </p>
-
-        <template v-if="result">
-            <div class="stats-grid">
-                <div class="stat-card">
-                    <span>Cache Hits</span>
-                    <strong>{{ result.cache_hits }}</strong>
-                    <p v-if="result.processed > 0" class="cache-info">
-                        Last scan cache hit rate:
-                        {{
-                            (
-                                result.cache_hits /
-                                result.processed * 100
-                            ).toFixed(2)
-                        }}%
-                    </p>
-                </div>
-
-                <div class="stat-card">
-                    <span>New Embeddings</span>
-                    <strong>{{ result.inferred }}</strong>
-                </div>
-
-                <div class="stat-card">
-                    <span>Images</span>
-                    <strong>{{ result.processed }}</strong>
-                </div>
-
-                <div class="stat-card">
-                    <span>Groups</span>
-                    <strong>{{ result.groups.length }}</strong>
-                </div>
-
-                <div class="stat-card">
-                    <span>Failed</span>
-                    <strong>{{ result.failed }}</strong>
-                </div>
-
-                <div class="stat-card">
-                    <span>Elapsed</span>
-                    <strong>
-                        {{ (result.elapsed_ms / 1000).toFixed(2) }}s
-                    </strong>
-                </div>
-            </div>
-
-            <p>
-                Applied threshold:
-                {{ result.threshold.toFixed(2) }}
-            </p>
-
-            <label class="filter-row">
-                <input v-model="hideSingletons" type="checkbox" />
-                Hide single-image groups
-            </label>
-
-            <div v-for="group in result.groups.filter(g => !hideSingletons || g.images.length > 1)" :key="group.id"
-                class="group-panel">
-                <div class="group-header">
-                    <h3>
-                        Group {{ String(group.id).padStart(3, "0") }}
-                    </h3>
-
-                    <span>{{ group.images.length }} images</span>
-                </div>
-
-                <div class="group-stats">
-                    <div class="group-stat">
-                        <span>Reference Image</span>
-
-                        <strong>
-                            {{ fileName(group.representative) }}
-                        </strong>
-                    </div>
-
-                    <div class="group-stat">
-                        <span>Average Similarity</span>
-
-                        <strong>
-                            {{ formatScore(group.average_similarity) }}
-                        </strong>
-                    </div>
-
-                    <div class="group-stat">
-                        <span>Minimum Similarity</span>
-
-                        <strong>
-                            {{ formatScore(group.minimum_similarity) }}
-                        </strong>
-                    </div>
-                </div>
-
-                <div class="gallery">
-                    <div v-for="image in group.images" :key="image.path" class="thumbnail-card">
-                        <img :src="convertFileSrc(image.path)" :alt="fileName(image.path)" loading="lazy" />
-
-                        <div class="image-details">
-                            <span class="image-name" :title="image.path">
-                                {{ fileName(image.path) }}
-                            </span>
-
-                            <template v-if="image.path === group.representative">
-                                <span class="reference-label">
-                                    Reference Image
-                                </span>
-
-                                <strong class="similarity-score">
-                                    1.0000
-                                </strong>
-
-                                <small>
-                                    Group reference
-                                </small>
-                            </template>
-
-                            <template v-else>
-                                <small>
-                                    Compared with:
-                                    {{ fileName(group.representative) }}
-                                </small>
-
-                                <strong class="similarity-score" :style="{
-                                    color: similarityColor(image.similarity)
-                                }">
-                                    {{ image.similarity.toFixed(4) }}
-                                </strong>
-
-                                <small :style="{
-                                    color: similarityColor(image.similarity)
-                                }">
-                                    {{ similarityLabel(image.similarity) }}
-                                </small>
-                            </template>
-                        </div>
-
-                    </div>
-                </div>
-
-                <details v-if="group.similarity_matrix && group.images.length > 1" class="matrix-panel">
-                    <summary>
-                        View Similarity Matrix
-                    </summary>
-
-                    <p class="matrix-description">
-                        Cosine similarity between every pair
-                        of images in this group.
-                    </p>
-
-                    <div class="matrix-scroll">
-                        <table class="similarity-table">
-                            <thead>
-                                <tr>
-                                    <th>Image</th>
-
-                                    <th v-for="image in group.images" :key="image.path">
-                                        {{ fileName(image.path) }}
-                                    </th>
-                                </tr>
-                            </thead>
-
-                            <tbody>
-                                <tr v-for="(row, i) in group.similarity_matrix" :key="i">
-                                    <th>
-                                        {{ fileName(group.images[i]?.path ?? "") }}
-                                    </th>
-
-                                    <td v-for="(score, j) in row" :key="j" :style="{
-                                        color: similarityColor(score),
-                                        backgroundColor:
-                                            i === j ? '#334155' : '#111827'
-                                    }">
-                                        {{ score.toFixed(4) }}
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </details>
-
-                <p v-else-if="group.images.length > 30" class="matrix-description">
-                    Similarity matrix is disabled for groups
-                    containing more than 30 images.
-                </p>
-
-            </div>
-
-            <details v-if="result.errors.length">
-                <summary>Processing warnings</summary>
-
-                <p v-for="(message, index) in result.errors" :key="index" class="scan-error">
-                    {{ message }}
-                </p>
-            </details>
-        </template>
+        <ImagePreview :path="previewPath" @close="previewPath = ''" />
     </section>
 </template>
-
-<style scoped>
-.folder-scanner {
-    margin-top: 32px;
-}
-
-.recluster-button {
-    width: 100%;
-    margin-top: 12px;
-    background: #0f766e;
-    color: white;
-}
-
-.threshold-hint {
-    color: #94a3b8;
-    font-size: 12px;
-}
-
-.cache-info {
-    color: #4ade80;
-    font-size: 14px;
-}
-
-.stats-grid {
-    grid-template-columns:
-        repeat(auto-fit, minmax(140px, 1fr));
-}
-
-.scanner-panel,
-.group-panel {
-    background: #1f2937;
-    padding: 20px;
-    border-radius: 12px;
-    margin-bottom: 20px;
-}
-
-.folder-row,
-.threshold-row,
-.group-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-}
-
-.folder-path {
-    flex: 1;
-    min-width: 0;
-    padding: 12px;
-    background: #111827;
-    border-radius: 8px;
-    overflow-wrap: anywhere;
-}
-
-.threshold-row {
-    margin-top: 24px;
-}
-
-input[type="range"] {
-    width: 100%;
-    margin: 16px 0;
-    accent-color: #60a5fa;
-}
-
-.scan-button {
-    width: 100%;
-    background: #2563eb;
-    color: white;
-}
-
-.stats-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 12px;
-    margin: 24px 0;
-}
-
-.stat-card {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    background: #1f2937;
-    padding: 16px;
-    border-radius: 10px;
-}
-
-.stat-card span {
-    color: #9ca3af;
-}
-
-.stat-card strong {
-    font-size: 24px;
-}
-
-.gallery {
-    display: grid;
-    grid-template-columns:
-        repeat(auto-fill, minmax(150px, 1fr));
-    gap: 12px;
-}
-
-.thumbnail-card {
-    min-width: 0;
-    background: #111827;
-    border-radius: 8px;
-    overflow: hidden;
-}
-
-.thumbnail-card img {
-    display: block;
-    width: 100%;
-    aspect-ratio: 3 / 4;
-    object-fit: contain;
-}
-
-.image-details {
-    padding: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 12px;
-}
-
-.image-details span {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.image-details strong {
-    color: #60a5fa;
-}
-
-.filter-row {
-    display: flex;
-    gap: 8px;
-    margin-bottom: 20px;
-}
-
-.scan-error {
-    color: #f87171;
-    overflow-wrap: anywhere;
-}
-
-.group-stats {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    margin: 12px 0 20px;
-}
-
-.group-stat {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    background: #111827;
-    padding: 14px;
-    border-radius: 8px;
-}
-
-.group-stat span {
-    color: #94a3b8;
-    font-size: 12px;
-}
-
-.group-stat strong {
-    color: #60a5fa;
-    font-size: 18px;
-    overflow-wrap: anywhere;
-}
-
-.image-name {
-    color: #f1f5f9;
-    font-weight: 600;
-}
-
-.image-details small {
-    color: #94a3b8;
-    font-size: 11px;
-    overflow-wrap: anywhere;
-}
-
-.image-details .reference-label {
-    color: #93c5fd;
-    font-size: 11px;
-    font-weight: 600;
-}
-
-.image-details .similarity-score {
-    font-size: 22px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-}
-
-.matrix-panel {
-    margin-top: 20px;
-    background: #111827;
-    padding: 16px;
-    border-radius: 8px;
-}
-
-.matrix-panel summary {
-    cursor: pointer;
-    color: #93c5fd;
-    font-weight: 600;
-}
-
-.matrix-description {
-    color: #94a3b8;
-    font-size: 12px;
-    margin: 12px 0;
-}
-
-.matrix-scroll {
-    overflow-x: auto;
-}
-
-.similarity-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12px;
-}
-
-.similarity-table th,
-.similarity-table td {
-    padding: 12px;
-    border: 1px solid #374151;
-    text-align: center;
-    white-space: nowrap;
-}
-
-.similarity-table th {
-    background: #1f2937;
-    color: #cbd5e1;
-}
-
-.similarity-table td {
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-}
-</style>

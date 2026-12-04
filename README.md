@@ -173,6 +173,7 @@ cargo run --release --bin scan -- "$IMG_DIR" 0.80
 
 The existing folder scan CLI recursively discovers supported image files, extracts features, compares embeddings, and groups similar images. Generated reports include:
 
+
 ```text
 output/groups.csv
 output/similarity.csv

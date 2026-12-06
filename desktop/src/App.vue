@@ -3,8 +3,12 @@ import { ref } from "vue";
 import AppIcon from "./components/AppIcon.vue";
 import FolderScanner from "./components/FolderScanner.vue";
 import ImageCompare from "./components/ImageCompare.vue";
+import DuplicateScanner from "./components/DuplicateScanner.vue";
 import "./styles.css";
-const activeView = ref<"scan" | "compare">("scan");
+const activeView = ref<"scan" | "compare" | "duplicates">("scan");
+const busy = ref(false);
+const libraryVersion = ref(0);
+const viewNames = { scan: 'Quét thư mục', compare: 'So sánh ảnh', duplicates: 'Ảnh trùng lặp' };
 </script>
 
 <template>
@@ -17,12 +21,16 @@ const activeView = ref<"scan" | "compare">("scan");
             <p class="nav-label">KHÔNG GIAN LÀM VIỆC</p>
             <nav aria-label="Chức năng chính">
                 <button :class="['nav-item', { active: activeView === 'scan' }]"
-                    :aria-pressed="activeView === 'scan'" @click="activeView = 'scan'">
+                    :aria-pressed="activeView === 'scan'" :disabled="busy" @click="activeView = 'scan'">
                     <AppIcon name="grid" /> <span>Quét thư mục</span>
                 </button>
                 <button :class="['nav-item', { active: activeView === 'compare' }]"
-                    :aria-pressed="activeView === 'compare'" @click="activeView = 'compare'">
+                    :aria-pressed="activeView === 'compare'" :disabled="busy" @click="activeView = 'compare'">
                     <AppIcon name="compare" /> <span>So sánh ảnh</span>
+                </button>
+                <button :class="['nav-item', { active: activeView === 'duplicates' }]"
+                    :aria-pressed="activeView === 'duplicates'" :disabled="busy" @click="activeView = 'duplicates'">
+                    <AppIcon name="copy" /> <span>Ảnh trùng lặp</span>
                 </button>
             </nav>
             <div class="sidebar-note">
@@ -34,13 +42,14 @@ const activeView = ref<"scan" | "compare">("scan");
         <div class="main-shell">
             <header class="topbar">
                 <span>Không gian làm việc <span class="breadcrumb-divider">/</span>
-                    <strong>{{ activeView === 'scan' ? 'Quét thư mục' : 'So sánh ảnh' }}</strong>
+                    <strong>{{ viewNames[activeView] }}</strong>
                 </span>
                 <span class="local-badge"><span class="status-dot"></span> Xử lý cục bộ</span>
             </header>
             <main>
-                <FolderScanner v-show="activeView === 'scan'" />
-                <ImageCompare v-show="activeView === 'compare'" />
+                <FolderScanner v-show="activeView === 'scan'" :library-version="libraryVersion" @busy-change="busy = $event" />
+                <ImageCompare v-show="activeView === 'compare'" :library-version="libraryVersion" @busy-change="busy = $event" />
+                <DuplicateScanner v-show="activeView === 'duplicates'" @busy-change="busy = $event" @library-changed="libraryVersion++" />
             </main>
         </div>
     </div>

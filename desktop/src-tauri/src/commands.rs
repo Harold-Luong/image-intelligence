@@ -1,9 +1,12 @@
 use dinov2_engine::{DinoV2, cosine_similarity};
 use std::path::PathBuf;
+use crate::operation_state::OperationState;
 
 #[tauri::command]
-pub async fn compare_images(image_a: String, image_b: String) -> Result<f32, String> {
+pub async fn compare_images(operations: tauri::State<'_, OperationState>, image_a: String, image_b: String) -> Result<f32, String> {
+    let operation = operations.begin()?;
     tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
         let model_path =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/dinov2-small.onnx");
 

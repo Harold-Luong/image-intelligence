@@ -2,6 +2,7 @@ pub mod model;
 pub mod preprocess;
 pub mod folder_scan;
 pub mod embedding_cache;
+pub mod duplicates;
 
 pub use model::DinoV2;
 

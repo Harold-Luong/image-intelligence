@@ -14,9 +14,10 @@ The current implementation uses DINOv2-Small to extract image embeddings and gro
 - Persistent SQLite embedding cache keyed by image content, model checksum, and feature version.
 - SHA-256 content hashing and lazy model initialization.
 - Re-clustering from in-memory embeddings without repeating neural network inference.
+- Exact duplicate detection using SHA-256, with a selectable retained copy and confirmed Windows Recycle Bin cleanup.
 - Standalone CLI and CSV export for folder scan results.
 
-HNSW vector search, additional AI models, and dedicated exact-duplicate reporting are planned, not currently implemented. DINOv2 similarity alone does not establish file equality or character identity.
+HNSW vector search and additional AI models are planned, not currently implemented. DINOv2 similarity alone does not establish file equality or character identity; use the separate exact-duplicate screen for cleanup.
 
 ## 1. Technology Stack
 
@@ -259,6 +260,20 @@ To test:
 
 Cache statistics shown after re-clustering describe the last scan, not the number of inferences performed by the re-clustering operation. If files have been added, removed, or changed, use **Start Scan** rather than **Apply Threshold**.
 
+### 6.4. Exact Duplicates and Cleanup
+
+1. Open **Ảnh trùng lặp**, choose a folder, then click **Tìm ảnh trùng**.
+2. Review groups of files with matching SHA-256 content hashes. This scans subfolders, supports up to 500 image files, and does not load or run the AI model.
+3. Select the copy to **Giữ lại** in each group. The first file is selected initially; check its full path before continuing.
+4. Click **Dọn N bản trùng**. The confirmation lists the retained file and every file to move.
+5. Confirm **Chuyển N tệp vào Thùng rác**, or choose **Hủy** to leave files untouched.
+
+Cleanup rechecks file contents and paths. Changed or missing files produce an error; links and junctions are excluded. Operations retain one verified copy and use the Windows Recycle Bin, with no permanent-delete fallback. Restore moved files through Windows Recycle Bin when needed. Moving files there does not immediately free disk space.
+
+Results update after each group cleanup, including partial failures. A cleanup attempt clears previous similarity/compare results to avoid showing missing files; scan again to refresh them. The persistent SQLite embedding cache is preserved. Duplicate scan results themselves stay in memory and must be scanned again after restarting the app.
+
+This feature detects identical file content, not visually similar images. Re-encoded, resized, or metadata-modified images may have different hashes even when they look the same. AI similarity groups are never automatically deleted.
+
 ## 7. Understanding Similarity Scores
 
 The engine extracts a normalized 384-dimensional CLS embedding from each image. Cosine similarity is calculated as the dot product of two normalized embeddings.
@@ -430,7 +445,7 @@ Use the application's file or directory picker. Verify that the Tauri asset prot
 - SHA-256 cache lookup still reads image file contents on each new scan.
 - DINOv2 is the only integrated AI model at present.
 - A portable production installer and bundled model resource resolution have not been verified. Development mode from the source checkout is the supported setup in this guide.
-- Planned: HNSW candidate search, scalable gallery/thumbnail caching, dedicated duplicate reporting, additional visual models, and benchmarking on larger libraries.
+- Planned: HNSW candidate search, scalable gallery/thumbnail caching, additional visual models, and benchmarking on larger libraries.
 
 ## 12. References
 

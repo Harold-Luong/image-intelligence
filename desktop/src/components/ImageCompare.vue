@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import AppIcon from "./AppIcon.vue";
+const props = defineProps<{ libraryVersion?: number }>();
+const emit = defineEmits<{ 'busy-change': [busy: boolean] }>();
 const images = ref({ a: "", b: "" });
 const slots = [{ key: "a", label: "Ảnh A", hint: "Chọn ảnh làm mốc so sánh" },
     { key: "b", label: "Ảnh B", hint: "Chọn ảnh bạn muốn đối chiếu" }] as const;
@@ -10,6 +12,14 @@ const score = ref<number | null>(null);
 const loading = ref(false);
 const error = ref("");
 const elapsed = ref(0);
+const libraryNotice = ref(false);
+watch(loading, (value) => emit('busy-change', value), { flush: 'sync' });
+watch(() => props.libraryVersion, () => {
+    libraryNotice.value = !!(images.value.a || images.value.b);
+    images.value = { a: '', b: '' };
+    score.value = null;
+    error.value = '';
+});
 
 async function selectImage(target: "a" | "b") {
     if (loading.value) return;
@@ -18,6 +28,7 @@ async function selectImage(target: "a" | "b") {
             filters: [{ name: "Ảnh", extensions: ["jpg", "jpeg", "png", "webp", "bmp"] }] });
         if (typeof selected !== "string") return;
         images.value[target] = selected;
+        libraryNotice.value = false;
         score.value = null;
         error.value = "";
     } catch (e) { error.value = String(e); }
@@ -57,6 +68,7 @@ async function compareImages() {
                 </div>
             </article>
         </div>
+        <p v-if="libraryNotice" class="notice-banner" role="status">Hãy chọn lại ảnh sau khi dọn bản trùng để tránh dùng đường dẫn đã mất.</p>
         <div class="compare-actions"><span><AppIcon name="shield" :size="16" /> Ảnh gốc được giữ nguyên.</span>
             <button class="button primary" :disabled="!images.a || !images.b || loading" @click="compareImages">
                 <span v-if="loading" class="spinner"></span><AppIcon v-else name="compare" />

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { invoke, Channel, convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import AppIcon from "./AppIcon.vue";
 import ImagePreview from "./ImagePreview.vue";
+const props = defineProps<{ libraryVersion?: number }>();
+const emit = defineEmits<{ 'busy-change': [busy: boolean] }>();
 
 interface ScanProgress { phase: string; processed: number; total: number; failed: number }
 interface ImageResult { path: string; similarity: number }
@@ -30,6 +32,14 @@ const result = ref<ScanResult | null>(null);
 const previewPath = ref("");
 const progress = ref<ScanProgress>({ phase: "idle", processed: 0, total: 0, failed: 0 });
 const hideSingletons = ref(true);
+const libraryNotice = ref(false);
+watch(loading, (value) => emit('busy-change', value), { flush: 'sync' });
+watch(() => props.libraryVersion, () => {
+    result.value = null;
+    previewPath.value = '';
+    error.value = '';
+    libraryNotice.value = !!directory.value;
+});
 const visibleGroups = computed(() => (result.value?.groups ?? []).filter(
     (group) => !hideSingletons.value || group.images.length > 1
 ));
@@ -60,6 +70,7 @@ async function startScan() {
     operation.value = "scan";
     loading.value = true;
     result.value = null;
+    libraryNotice.value = false;
     error.value = "";
     progress.value = { phase: "scanning", processed: 0, total: 0, failed: 0 };
     try {
@@ -141,6 +152,7 @@ function scoreColor(score: number) { return score >= 0.95 ? 'var(--accent)' : sc
             </aside>
 
             <div class="scan-workspace" :aria-busy="loading">
+                <p v-if="libraryNotice" class="notice-banner" role="status">Sau thao tác dọn bản trùng, hãy quét lại để cập nhật nhóm ảnh. Dữ liệu cache vẫn được giữ.</p>
                 <div class="workspace-heading"><div><h2>Kết quả quét</h2><p>{{ result ? `${result.processed} ảnh đã xử lý trong thư mục` : 'Các nhóm ảnh sẽ xuất hiện tại đây' }}</p></div>
                     <span v-if="result && !loading" class="badge success"><AppIcon name="check" :size="14" /> Hoàn tất</span>
                     <span v-else class="badge">{{ loading ? 'Đang xử lý' : 'Chưa quét' }}</span>

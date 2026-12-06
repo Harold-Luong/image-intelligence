@@ -327,6 +327,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "sha2",
+ "tempfile",
  "walkdir",
 ]
 

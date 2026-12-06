@@ -1,5 +1,7 @@
 mod commands;
 mod scan_commands;
+mod duplicate_commands;
+mod operation_state;
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -10,13 +12,17 @@ fn greet(name: &str) -> String {
 pub fn run() {
     tauri::Builder::default()
         .manage(scan_commands::ScanState::default())
+        .manage(duplicate_commands::DuplicateState::default())
+        .manage(operation_state::OperationState::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             greet,
             commands::compare_images,
             scan_commands::scan_images,
-            scan_commands::recluster_images
+            scan_commands::recluster_images,
+            duplicate_commands::scan_duplicate_images,
+            duplicate_commands::recycle_duplicate_group
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

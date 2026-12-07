@@ -49,8 +49,8 @@ async function compareImages() {
 <template>
     <section class="page compare-page" aria-labelledby="compare-heading">
         <div class="page-heading">
-            <div><p class="eyebrow">ĐỐI CHIẾU TRỰC QUAN</p><h1 id="compare-heading">So sánh hai ảnh.</h1>
-                <p>Đo mức độ tương đồng về nội dung và bố cục giữa hai ảnh.</p></div>
+            <div><h1 id="compare-heading">So sánh hai ảnh</h1>
+                <p>Chọn hai ảnh để tính điểm tương đồng.</p></div>
             <span class="page-number">02 / SO SÁNH</span>
         </div>
         <div class="compare-grid">
@@ -84,7 +84,7 @@ async function compareImages() {
                 <span class="badge"><AppIcon name="clock" :size="14" /> {{ (elapsed / 1000).toFixed(2) }} giây</span></div>
         </section>
         <div v-else-if="!loading" class="compare-tip"><AppIcon name="spark" />
-            <p>Chọn đủ hai ảnh để bắt đầu. Kết quả giúp bạn đối chiếu nhanh trước khi quét cả thư mục.</p></div>
+            <p>Chọn đủ hai ảnh rồi nhấn So sánh hai ảnh.</p></div>
         <p v-if="loading" class="muted" role="status">Đang phân tích hai ảnh trên máy của bạn…</p>
     </section>
 </template>

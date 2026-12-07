@@ -1,11 +1,8 @@
-
 use crate::{DinoV2, cosine_similarity};
 
-use crate::embedding_cache::{
-    EmbeddingCache,
-    sha256_file,
-};
+use crate::embedding_cache::{EmbeddingCache, sha256_file};
 
+use crate::image_retrieval::FileStamp;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -56,9 +53,11 @@ pub struct ScanResult {
     pub errors: Vec<String>,
 }
 
-struct ImageFeature {
-    path: PathBuf,
-    embedding: Vec<f32>,
+pub(crate) struct ImageFeature {
+    pub(crate) path: PathBuf,
+    pub(crate) embedding: Vec<f32>,
+    pub(crate) hash: String,
+    pub(crate) stamp: FileStamp,
 }
 
 // ==================================================
@@ -66,12 +65,14 @@ struct ImageFeature {
 // ==================================================
 
 pub struct ScanSnapshot {
-    features: Vec<ImageFeature>,
-    total: usize,
-    failed: usize,
-    errors: Vec<String>,
-    cache_hits: usize,
-    inferred: usize,
+    pub(crate) features: Vec<ImageFeature>,
+    pub(crate) directory: PathBuf,
+    pub(crate) model_key: String,
+    pub(crate) total: usize,
+    pub(crate) failed: usize,
+    pub(crate) errors: Vec<String>,
+    pub(crate) cache_hits: usize,
+    pub(crate) inferred: usize,
 }
 
 // ==================================================
@@ -85,18 +86,34 @@ pub fn scan_folder(
     threshold: f32,
     mut on_progress: impl FnMut(ScanProgress),
 ) -> Result<(ScanResult, ScanSnapshot)> {
-
-    ensure!(
-        directory.is_dir(),
-        "Invalid image directory"
-    );
-
     ensure!(
         (0.0..=1.0).contains(&threshold),
         "Threshold must be between 0 and 1"
     );
-
     let start = Instant::now();
+    let snapshot = index_folder(directory, model_path, cache_path, &mut on_progress)?;
+    on_progress(ScanProgress {
+        phase: "clustering".into(),
+        processed: snapshot.total,
+        total: snapshot.total,
+        failed: snapshot.failed,
+    });
+    let mut result = snapshot.recluster(threshold)?;
+    result.elapsed_ms = start.elapsed().as_millis() as u64;
+    Ok((result, snapshot))
+}
+
+/// Shared indexing for clustering and retrieval; never clusters during retrieval indexing.
+pub fn index_folder(
+    directory: &Path,
+    model_path: &Path,
+    cache_path: &Path,
+    mut on_progress: impl FnMut(ScanProgress),
+) -> Result<ScanSnapshot> {
+    ensure!(directory.is_dir(), "Invalid image directory");
+
+    let directory = directory.canonicalize()?;
+    let directory = directory.as_path();
 
     let mut paths = Vec::new();
     let mut errors = Vec::new();
@@ -105,9 +122,7 @@ pub fn scan_folder(
     // STEP 1: DISCOVER IMAGES
     // ==============================================
 
-    for entry in WalkDir::new(directory)
-        .follow_links(false)
-    {
+    for entry in WalkDir::new(directory).follow_links(false) {
         let entry = match entry {
             Ok(entry) => entry,
 
@@ -130,13 +145,7 @@ pub fn scan_folder(
 
         if matches!(
             extension.as_str(),
-            "jpg"
-                | "jpeg"
-                | "png"
-                | "webp"
-                | "bmp"
-                | "tiff"
-                | "tif"
+            "jpg" | "jpeg" | "png" | "webp" | "bmp" | "tiff" | "tif"
         ) {
             paths.push(entry.into_path());
         }
@@ -150,10 +159,7 @@ pub fn scan_folder(
 
     paths.sort();
 
-    ensure!(
-        !paths.is_empty(),
-        "No images found"
-    );
+    ensure!(!paths.is_empty(), "No images found");
 
     let total = paths.len();
 
@@ -168,10 +174,7 @@ pub fn scan_folder(
         failed: 0,
     });
 
-    let cache = EmbeddingCache::new(
-        cache_path,
-        model_path,
-    )?;
+    let cache = EmbeddingCache::new(cache_path, model_path)?;
 
     // Only initialize DINOv2 on a cache miss.
     let mut model: Option<DinoV2> = None;
@@ -187,72 +190,39 @@ pub fn scan_folder(
     // ==============================================
 
     for (index, path) in paths.iter().enumerate() {
-
-        let outcome = match sha256_file(path) {
-
-            Err(error) => Err(error),
-
-            Ok(hash) => {
-
-                match cache.get(&hash)? {
-
-                    // CACHE HIT
-                    Some(embedding) => {
-                        Ok((embedding, true))
+        let outcome = (|| -> Result<_> {
+            let stamp = FileStamp::read(path)?;
+            let hash = sha256_file(path)?;
+            let (embedding, cached) = match cache.get(&hash)? {
+                Some(embedding) => (embedding, true),
+                None => {
+                    if model.is_none() {
+                        on_progress(ScanProgress {
+                            phase: "loading_model".into(),
+                            processed: index,
+                            total,
+                            failed,
+                        });
+                        model = Some(DinoV2::new(model_path)?);
                     }
-
-                    // CACHE MISS
-                    None => {
-
-                        if model.is_none() {
-
-                            on_progress(ScanProgress {
-                                phase: "loading_model".into(),
-                                processed: index,
-                                total,
-                                failed,
-                            });
-
-                            model = Some(
-                                DinoV2::new(model_path)?
-                            );
-                        }
-
-                        let active_model = model
-                            .as_mut()
-                            .ok_or_else(|| {
-                                anyhow::anyhow!(
-                                    "Model not initialized"
-                                )
-                            })?;
-
-                        active_model
-                            .embed(path)
-                            .and_then(|embedding| {
-
-                                // Verify that the file did
-                                // not change during inference.
-                                ensure!(
-                                    sha256_file(path)? == hash,
-                                    "Image changed during inference"
-                                );
-
-                                cache.put(
-                                    &hash,
-                                    &embedding,
-                                )?;
-
-                                Ok((embedding, false))
-                            })
-                    }
+                    let embedding = model
+                        .as_mut()
+                        .ok_or_else(|| anyhow::anyhow!("Model not initialized"))?
+                        .embed(path)?;
+                    ensure!(sha256_file(path)? == hash, "Image changed during inference");
+                    cache.put(&hash, &embedding)?;
+                    (embedding, false)
                 }
-            }
-        };
+            };
+            ensure!(
+                stamp == FileStamp::read(path)?,
+                "Image changed during indexing"
+            );
+            Ok((embedding, cached, hash, stamp))
+        })();
 
         match outcome {
-
-            Ok((embedding, cached)) => {
-
+            Ok((embedding, cached, hash, stamp)) => {
                 if cached {
                     cache_hits += 1;
                 } else {
@@ -262,18 +232,15 @@ pub fn scan_folder(
                 features.push(ImageFeature {
                     path: path.clone(),
                     embedding,
+                    hash,
+                    stamp,
                 });
             }
 
             Err(error) => {
-
                 failed += 1;
 
-                errors.push(format!(
-                    "{}: {}",
-                    path.display(),
-                    error
-                ));
+                errors.push(format!("{}: {}", path.display(), error));
             }
         }
 
@@ -285,24 +252,16 @@ pub fn scan_folder(
         });
     }
 
-    ensure!(
-        !features.is_empty(),
-        "No valid images could be processed"
-    );
+    ensure!(!features.is_empty(), "No valid images could be processed");
 
     // ==============================================
     // STEP 4: CREATE SNAPSHOT
     // ==============================================
 
-    on_progress(ScanProgress {
-        phase: "clustering".into(),
-        processed: total,
-        total,
-        failed,
-    });
-
     let snapshot = ScanSnapshot {
         features,
+        directory: directory.to_owned(),
+        model_key: cache.model_key().to_owned(),
         total,
         failed,
         errors,
@@ -314,13 +273,7 @@ pub fn scan_folder(
     // STEP 5: INITIAL CLUSTERING
     // ==============================================
 
-    let mut result =
-        snapshot.recluster(threshold)?;
-
-    result.elapsed_ms =
-        start.elapsed().as_millis() as u64;
-
-    Ok((result, snapshot))
+    Ok(snapshot)
 }
 
 // ==================================================
@@ -328,16 +281,8 @@ pub fn scan_folder(
 // ==================================================
 
 impl ScanSnapshot {
-
-    pub fn recluster(
-        &self,
-        threshold: f32,
-    ) -> Result<ScanResult> {
-
-        ensure!(
-            (0.0..=1.0).contains(&threshold),
-            "Invalid threshold"
-        );
+    pub fn recluster(&self, threshold: f32) -> Result<ScanResult> {
+        ensure!((0.0..=1.0).contains(&threshold), "Invalid threshold");
 
         let start = Instant::now();
 
@@ -347,39 +292,26 @@ impl ScanSnapshot {
         // STEP 1: GROUP SIMILAR IMAGES
         // ==========================================
 
-        let mut clusters: Vec<Vec<usize>> =
-            Vec::new();
+        let mut clusters: Vec<Vec<usize>> = Vec::new();
 
         for i in 0..features.len() {
-
-            let mut best_group: Option<usize> =
-                None;
+            let mut best_group: Option<usize> = None;
 
             let mut best_score = -1.0_f32;
 
-            for (group_id, members) in
-                clusters.iter().enumerate()
-            {
-
+            for (group_id, members) in clusters.iter().enumerate() {
                 // Every new image must satisfy the
                 // threshold against all group members.
 
                 let minimum_score = members
                     .iter()
                     .map(|&j| {
-
-                        cosine_similarity(
-                            &features[i].embedding,
-                            &features[j].embedding,
-                        )
-                        .clamp(-1.0, 1.0)
-
+                        cosine_similarity(&features[i].embedding, &features[j].embedding)
+                            .clamp(-1.0, 1.0)
                     })
                     .fold(1.0_f32, f32::min);
 
-                if minimum_score >= threshold
-                    && minimum_score > best_score
-                {
+                if minimum_score >= threshold && minimum_score > best_score {
                     best_group = Some(group_id);
 
                     best_score = minimum_score;
@@ -387,7 +319,6 @@ impl ScanSnapshot {
             }
 
             match best_group {
-
                 Some(group_id) => {
                     clusters[group_id].push(i);
                 }
@@ -405,7 +336,6 @@ impl ScanSnapshot {
         let mut groups = Vec::new();
 
         for members in &clusters {
-
             let representative = members[0];
 
             let size = members.len();
@@ -418,12 +348,7 @@ impl ScanSnapshot {
 
             // Avoid large similarity matrices.
             let mut matrix = if size <= 30 {
-                Some(
-                    vec![
-                        vec![1.0_f32; size];
-                        size
-                    ]
-                )
+                Some(vec![vec![1.0_f32; size]; size])
             } else {
                 None
             };
@@ -433,9 +358,7 @@ impl ScanSnapshot {
             // ======================================
 
             for i in 0..size {
-
                 for j in (i + 1)..size {
-
                     let score = cosine_similarity(
                         &features[members[i]].embedding,
                         &features[members[j]].embedding,
@@ -444,14 +367,11 @@ impl ScanSnapshot {
 
                     total_score += score as f64;
 
-                    minimum_score =
-                        minimum_score.min(score);
+                    minimum_score = minimum_score.min(score);
 
                     pair_count += 1;
 
-                    if let Some(ref mut values) =
-                        matrix
-                    {
+                    if let Some(ref mut values) = matrix {
                         values[i][j] = score;
                         values[j][i] = score;
                     }
@@ -463,30 +383,18 @@ impl ScanSnapshot {
             // ======================================
 
             for &image_id in members {
-
-                let similarity =
-                    if image_id == representative {
-
-                        1.0
-
-                    } else {
-
-                        cosine_similarity(
-                            &features[representative]
-                                .embedding,
-
-                            &features[image_id]
-                                .embedding,
-                        )
-                        .clamp(-1.0, 1.0)
-                    };
+                let similarity = if image_id == representative {
+                    1.0
+                } else {
+                    cosine_similarity(
+                        &features[representative].embedding,
+                        &features[image_id].embedding,
+                    )
+                    .clamp(-1.0, 1.0)
+                };
 
                 images.push(ImageResult {
-
-                    path: features[image_id]
-                        .path
-                        .to_string_lossy()
-                        .into_owned(),
+                    path: features[image_id].path.to_string_lossy().into_owned(),
 
                     similarity,
                 });
@@ -496,44 +404,26 @@ impl ScanSnapshot {
             // STEP 5: GROUP STATISTICS
             // ======================================
 
-            let average_similarity =
-                if pair_count > 0 {
+            let average_similarity = if pair_count > 0 {
+                Some((total_score / pair_count as f64) as f32)
+            } else {
+                None
+            };
 
-                    Some(
-                        (
-                            total_score
-                            / pair_count as f64
-                        ) as f32
-                    )
-
-                } else {
-
-                    None
-                };
-
-            let minimum_similarity =
-                if pair_count > 0 {
-
-                    Some(minimum_score)
-
-                } else {
-
-                    None
-                };
+            let minimum_similarity = if pair_count > 0 {
+                Some(minimum_score)
+            } else {
+                None
+            };
 
             // ======================================
             // STEP 6: CREATE IMAGE GROUP
             // ======================================
 
             groups.push(ImageGroup {
-
                 id: groups.len() + 1,
 
-                representative:
-                    features[representative]
-                        .path
-                        .to_string_lossy()
-                        .into_owned(),
+                representative: features[representative].path.to_string_lossy().into_owned(),
 
                 average_similarity,
 
@@ -549,18 +439,13 @@ impl ScanSnapshot {
         // STEP 7: SORT GROUPS
         // ==========================================
 
-        groups.sort_by(|a, b| {
-            b.images.len().cmp(
-                &a.images.len()
-            )
-        });
+        groups.sort_by(|a, b| b.images.len().cmp(&a.images.len()));
 
         // ==========================================
         // STEP 8: RETURN RESULTS
         // ==========================================
 
         Ok(ScanResult {
-
             total: self.total,
 
             processed: features.len(),
@@ -571,9 +456,7 @@ impl ScanSnapshot {
 
             inferred: self.inferred,
 
-            elapsed_ms: start
-                .elapsed()
-                .as_millis() as u64,
+            elapsed_ms: start.elapsed().as_millis() as u64,
 
             threshold,
 

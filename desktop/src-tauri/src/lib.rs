@@ -1,7 +1,8 @@
 mod commands;
-mod scan_commands;
 mod duplicate_commands;
 mod operation_state;
+mod retrieval_commands;
+mod scan_commands;
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -21,6 +22,9 @@ pub fn run() {
             commands::compare_images,
             scan_commands::scan_images,
             scan_commands::recluster_images,
+            retrieval_commands::indexed_collection,
+            retrieval_commands::index_image_collection,
+            retrieval_commands::retrieve_similar_images,
             duplicate_commands::scan_duplicate_images,
             duplicate_commands::recycle_duplicate_group
         ])

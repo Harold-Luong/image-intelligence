@@ -6,8 +6,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use tauri::{AppHandle, Manager, State, ipc::Channel};
 use crate::operation_state::OperationState;
+use tauri::{AppHandle, Manager, State, ipc::Channel};
 
 // Application state.
 #[derive(Default)]
@@ -33,6 +33,7 @@ pub async fn scan_images(
     let snapshot_state = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
+        *snapshot_state.lock().map_err(|e| e.to_string())? = None;
         let model_path =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/dinov2-small.onnx");
 

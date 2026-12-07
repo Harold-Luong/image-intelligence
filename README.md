@@ -14,6 +14,7 @@ The current implementation uses DINOv2-Small to extract image embeddings and gro
 - Persistent SQLite embedding cache keyed by image content, model checksum, and feature version.
 - SHA-256 content hashing and lazy model initialization.
 - Re-clustering from in-memory embeddings without repeating neural network inference.
+- Query-to-collection image retrieval with exact cosine ranking, threshold/Top-K modes, and SHA-256 duplicate indicators.
 - Exact duplicate detection using SHA-256, with a selectable retained copy and confirmed Windows Recycle Bin cleanup.
 - Standalone CLI and CSV export for folder scan results.
 
@@ -274,6 +275,38 @@ Results update after each group cleanup, including partial failures. A cleanup a
 
 This feature detects identical file content, not visually similar images. Re-encoded, resized, or metadata-modified images may have different hashes even when they look the same. AI similarity groups are never automatically deleted.
 
+### 6.5. Image Retrieval — Tìm ảnh tương đồng
+
+1. Open **Tìm ảnh tương đồng**. Choose **Chọn thư mục và lập chỉ mục**, or reuse the collection from a completed **Quét thư mục** scan. Indexing includes subfolders and keeps the 500-image safeguard.
+2. Choose **Chọn ảnh mẫu**. The reference can be outside the collection. Its preview, path, filename and available resolution appear in the query panel.
+3. Select a search mode: threshold only, Top-K only, or both. The initial settings are cosine **0.70** and at most **100** results. Top-K supports 10/20/50/100/500 and an integer custom limit of 1–500; thresholds support the full cosine range −1 to 1.
+4. Optionally exclude the query path (enabled initially) and/or all files with matching SHA-256 (disabled initially). Click **Tìm ảnh**.
+5. Review ranked cards, scores, duplicate badges and warnings. Click a thumbnail for a larger preview, or **Dùng làm ảnh mẫu** to search from that result.
+
+Each candidate is compared independently with the query. For example, if B–A = 0.90, B–C = 0.85 and A–C = 0.60, querying B at 0.80 returns both A and C. The strict clustering rule that all members must meet the threshold with each other does not apply to retrieval.
+
+Results are sorted by descending cosine, then full path for equal scores. **Đạt điều kiện** counts matches before Top-K; **Kết quả hiển thị** counts returned cards. **Ảnh đã so sánh** excludes missing/changed files and user-selected exclusions. Changing settings marks existing results as pending until another search; it does not rerun candidate inference. Thumbnails load lazily.
+
+| Cosine score | Provisional UI label |
+| --- | --- |
+| ≥ 0.95 | Rất cao |
+| ≥ 0.80 | Cao |
+| ≥ 0.65 | Vừa |
+| ≥ 0.50 | Thấp |
+| < 0.50 | Yếu |
+
+These labels and defaults have not been calibrated for your dataset. Scores are not probabilities, identity checks or confidence percentages. A displayed **1.0000** does not establish identical files; **Trùng SHA-256** is based on current file contents.
+
+**Cache and architecture.** `folder_scan::index_folder` performs discovery and embedding extraction for both scanner and retrieval. Retrieval indexing skips clustering. `ScanSnapshot` stores paths, normalized vectors, image hashes, file metadata and the model/feature key in memory. Retrieval borrows those vectors and never searches unrelated rows from SQLite. Exact scoring costs O(N × 384); sorting costs O(M log M) for M threshold matches. There is no approximate index or additional model.
+
+`image_retrieval::rank_candidates` is a reusable pure ranking API. `retrieve_similar_images` handles file validation and query caching. A query SHA-256 hit reuses its SQLite vector; a miss uses the existing DINOv2 engine once and saves the result. The database schema and `dinov2-small-cls-preprocess-v1:<model checksum>` key remain compatible. Model checksum validation still runs on each search, so a warm search includes disk/checksum work, not just vector comparisons; this is noticeably slower in unoptimized debug builds.
+
+The asynchronous Tauri commands `index_image_collection` and `retrieve_similar_images` run blocking work in workers under the existing shared operation guard. `indexed_collection` exposes metadata from the same `ScanState` used by Folder Scanner. Replacing the index invalidates old group results; a new folder scan updates retrieval's collection. Duplicate cleanup clears stale views and snapshots. Retrieval only reads source images and writes the existing embedding cache.
+
+**Current limits.** The collection index is not persisted as a path table: after restarting, index the folder again; unchanged content reuses SQLite embeddings. Missing/changed candidates are skipped with warnings. Re-index after adding, modifying, moving or renaming files; unchanged renamed content reuses its cached vector. Candidate freshness uses path, size, creation time and modification time, with an additional content hash check for exact-copy claims. Changes that deliberately preserve metadata can evade the general freshness check; concurrent external file edits are not locked. Query bytes and model checksum are rechecked during search. DINOv2's existing center crop/global embedding can miss small details and respond to background, clothing or composition rather than subject identity. JPEG, PNG, WebP, BMP and TIFF discovery follows the existing scanner; decoder/model failures are reported. The model must remain available at the existing development path; packaging the model for distribution is unchanged.
+
+See [retrieval evaluation and measured results](docs/RETRIEVAL_EVALUATION.md) for reproducible tests and the remaining accuracy scenarios.
+
 ## 7. Understanding Similarity Scores
 
 The engine extracts a normalized 384-dimensional CLS embedding from each image. Cosine similarity is calculated as the dot product of two normalized embeddings.
@@ -317,6 +350,8 @@ image-intelligence/
 │   ├── preprocess.rs
 │   ├── embedding_cache.rs
 │   ├── folder_scan.rs
+│   ├── image_retrieval.rs     # exact ranking and cached query workflow
+│   ├── image_retrieval/tests.rs
 │   └── bin/
 │       └── scan.rs
 └── desktop/
@@ -325,7 +360,8 @@ image-intelligence/
     ├── src/
     │   ├── App.vue
     │   └── components/
-    │       └── FolderScanner.vue
+    │       ├── FolderScanner.vue
+    │       └── ImageRetrieval.vue
     └── src-tauri/
         ├── Cargo.toml
         ├── Cargo.lock
@@ -333,7 +369,8 @@ image-intelligence/
         └── src/
             ├── lib.rs
             ├── commands.rs
-            └── scan_commands.rs
+            ├── scan_commands.rs
+            └── retrieval_commands.rs
 ```
 
 The above tree shows the main known components, not every generated or auxiliary file. The persistent Desktop cache is stored in `embeddings.db` inside Tauri's application data directory, not in the repository. On Windows this is normally under `%APPDATA%/<app-identifier>/`; the identifier is defined in `desktop/src-tauri/tauri.conf.json`.
@@ -352,6 +389,7 @@ From the repository root:
 
 ```bash
 cargo fmt --check
+cargo check --lib
 cargo test
 cargo test --release
 ```
@@ -362,9 +400,21 @@ From `desktop/`:
 npm run build
 cd src-tauri
 cargo check
+cargo test --lib
 ```
 
-Return to the repository root for CLI tests. A successful Cargo test run with zero tests does not establish inference correctness; the following manual smoke tests are also necessary.
+The default Rust suite covers ranking, cache reuse, invalid inputs, changed/missing files, strict-scanner compatibility and collection limits without requiring an ONNX model. The real-model integration test is opt-in and uses generated images in a temporary directory:
+
+```bash
+cargo test --test retrieval_model -- --ignored --nocapture
+cargo test --release --test retrieval_model -- --ignored --nocapture
+```
+
+Both commands require `models/dinov2-small.onnx` (or a `DINO_MODEL` environment variable pointing to it). They print actual scores and cold/warm timings, and check persistent cache reuse. Synthetic fixtures do not measure character identification accuracy.
+
+An optional browser smoke script checks the three UI modes, exclusions, custom limit validation, preview, next-query action, busy state, errors, empty results, layout and scanner/index synchronization using a mocked Tauri bridge. Start `npm run dev` inside `desktop`, then run `node scripts/smoke-retrieval.mjs` from a second terminal there. It requires an externally installed `playwright` package and Edge (default), or set `BROWSER_CHANNEL=chromium` with Chromium installed. `PLAYWRIGHT_MODULE` can point to an existing Playwright ESM module file URL, without adding a project dependency. This script does not replace native IPC/inference tests.
+
+Return to the repository root for CLI tests. The following manual smoke tests are also useful.
 
 | Test | Action                            | Expected result                                        |
 | ---- | --------------------------------- | ------------------------------------------------------ |

@@ -4,8 +4,8 @@ import { invoke, Channel, convertFileSrc } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import AppIcon from "./AppIcon.vue";
 import ImagePreview from "./ImagePreview.vue";
-const props = defineProps<{ libraryVersion?: number }>();
-const emit = defineEmits<{ 'busy-change': [busy: boolean] }>();
+const props = defineProps<{ libraryVersion?: number; collectionVersion?: number }>();
+const emit = defineEmits<{ 'busy-change': [busy: boolean]; 'collection-changed': [] }>();
 
 interface ScanProgress { phase: string; processed: number; total: number; failed: number }
 interface ImageResult { path: string; similarity: number }
@@ -33,6 +33,7 @@ const previewPath = ref("");
 const progress = ref<ScanProgress>({ phase: "idle", processed: 0, total: 0, failed: 0 });
 const hideSingletons = ref(true);
 const libraryNotice = ref(false);
+watch(() => props.collectionVersion, () => { result.value = null; previewPath.value = ''; error.value = ''; libraryNotice.value = false; });
 watch(loading, (value) => emit('busy-change', value), { flush: 'sync' });
 watch(() => props.libraryVersion, () => {
     result.value = null;
@@ -82,7 +83,7 @@ async function startScan() {
         resultOperation.value = "scan";
         progress.value.phase = "completed";
     } catch (e) { error.value = String(e); progress.value.phase = "failed"; }
-    finally { loading.value = false; }
+    finally { loading.value = false; emit('collection-changed'); }
 }
 
 async function reclusterImages() {
@@ -107,8 +108,8 @@ function scoreColor(score: number) { return score >= 0.95 ? 'var(--accent)' : sc
 <template>
     <section class="page scan-page" aria-labelledby="scan-heading">
         <div class="page-heading">
-            <div><p class="eyebrow">KHÁM PHÁ THƯ VIỆN ẢNH</p><h1 id="scan-heading">Khám phá ảnh tương đồng.</h1>
-                <p>Quét thư mục, khám phá ảnh tương đồng và xem chúng theo nhóm.</p></div>
+            <div><h1 id="scan-heading">Quét và nhóm ảnh</h1>
+                <p>Chọn thư mục và ngưỡng tương đồng để phân nhóm ảnh.</p></div>
             <span class="page-number">01 / THƯ VIỆN</span>
         </div>
         <div class="scan-layout">
@@ -125,12 +126,14 @@ function scoreColor(score: number) { return score >= 0.95 ? 'var(--accent)' : sc
                     <div class="control-divider"></div>
                     <div class="section-heading"><span class="step-number">02</span><h2>Mức tương đồng</h2></div>
                     <div class="threshold-value"><label for="similarity-threshold">Ngưỡng nhóm ảnh</label><output for="similarity-threshold">{{ threshold.toFixed(2) }}</output></div>
-                    <input id="similarity-threshold" v-model.number="threshold" type="range" min="0.30" max="1" step="0.01" :disabled="loading" />
+                    <input id="similarity-threshold" v-model.number="threshold" type="range" min="0.30" max="1" step="0.01" :disabled="loading" aria-describedby="similarity-threshold-note" />
                     <div class="range-labels"><span>0.30 · Rộng hơn</span><span>1.00 · Chặt hơn</span></div>
                     <div class="preset-row"><button v-for="preset in presets" :key="preset.value"
                         :class="{ selected: threshold === preset.value }" :aria-pressed="threshold === preset.value"
                         :disabled="loading" @click="threshold = preset.value">{{ preset.label }}</button></div>
-                    <p class="field-note">Ngưỡng càng cao, các ảnh trong cùng nhóm càng phải giống nhau.</p>
+                    <p id="similarity-threshold-note" class="field-note"><strong>Phân nhóm nghiêm ngặt:</strong>
+                        mọi cặp ảnh trong cùng nhóm đều phải có điểm tương đồng lớn hơn hoặc bằng ngưỡng đã đặt.
+                        Ngưỡng càng cao, điều kiện vào nhóm càng chặt.</p>
                     <button class="button primary full-width" :disabled="!directory || loading" @click="startScan">
                         <span v-if="loading && operation === 'scan'" class="spinner"></span><AppIcon v-else name="grid" :size="18" />
                         {{ loading && operation === 'scan' ? 'Đang quét…' : result ? 'Quét lại thư mục' : 'Bắt đầu quét' }}
@@ -147,7 +150,7 @@ function scoreColor(score: number) { return score >= 0.95 ? 'var(--accent)' : sc
                         </p>
                     </template>
                 </section>
-                <div class="cache-note"><AppIcon name="shield" :size="18" /><div><strong>Quét lần sau nhanh hơn</strong>
+                <div class="cache-note"><AppIcon name="shield" :size="18" /><div><strong>Dữ liệu đã lưu</strong>
                     <p>Đặc trưng ảnh được lưu trên máy và dùng lại khi ảnh không đổi. Kết quả nhóm chỉ giữ trong phiên hiện tại.</p></div></div>
             </aside>
 
@@ -168,12 +171,11 @@ function scoreColor(score: number) { return score >= 0.95 ? 'var(--accent)' : sc
                 <section v-if="!result && !loading" class="panel empty-workspace">
                     <div class="empty-art" aria-hidden="true"><div class="art-card back"><AppIcon name="image" :size="34" /></div>
                         <div class="art-card front"><AppIcon name="image" :size="44" /><span></span></div><span class="art-spark"><AppIcon name="spark" :size="18" /></span></div>
-                    <p class="eyebrow">MỘT THƯ VIỆN, NHIỀU KẾT NỐI</p>
-                    <h2>{{ error ? 'Chưa có kết quả quét' : 'Bắt đầu từ thư mục của bạn' }}</h2>
-                    <p>Những ảnh có nội dung và bố cục tương đồng<br class="desktop-break" /> sẽ được đặt cạnh nhau để dễ xem lại.</p>
+                    <h2>Chưa có kết quả quét</h2>
+                    <p>Chọn thư mục, đặt ngưỡng rồi nhấn Bắt đầu quét.</p>
                     <button class="button secondary" :disabled="loading" @click="directory ? startScan() : selectFolder()">
                         <AppIcon :name="directory ? 'grid' : 'folder'" :size="18" />{{ directory ? 'Quét thư mục đã chọn' : 'Chọn thư mục' }}</button>
-                    <div class="empty-steps"><span><b>01</b> Chọn ảnh</span><span><b>02</b> Đặt ngưỡng</span><span><b>03</b> Khám phá nhóm</span></div>
+                    <div class="empty-steps"><span><b>01</b> Chọn thư mục</span><span><b>02</b> Đặt ngưỡng</span><span><b>03</b> Xem nhóm ảnh</span></div>
                 </section>
                 <template v-if="result">
                     <div class="stats-grid">

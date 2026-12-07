@@ -124,7 +124,7 @@ async function confirmCleanup() {
 <template>
     <section class="page duplicate-page" aria-labelledby="duplicate-heading">
         <div class="page-heading">
-            <div><p class="eyebrow">DỌN CÁC BẢN SAO</p><h1 id="duplicate-heading">Ảnh trùng lặp.</h1>
+            <div><h1 id="duplicate-heading">Ảnh trùng lặp</h1>
                 <p>Giữ một bản bạn chọn, chuyển các bản trùng chính xác vào Thùng rác.</p></div>
             <span class="page-number">03 / ẢNH TRÙNG</span>
         </div>
@@ -153,7 +153,7 @@ async function confirmCleanup() {
             <progress v-else aria-label="Đang tìm ảnh" />
         </div>
         <section v-if="!result && !scanning" class="panel duplicate-empty">
-            <span class="empty-icon"><AppIcon name="copy" :size="32" /></span><h2>Mỗi ảnh chỉ cần một bản.</h2>
+            <span class="empty-icon"><AppIcon name="copy" :size="32" /></span><h2>Chưa có kết quả kiểm tra</h2>
             <p>Chọn thư mục để tìm các bản sao. Bạn sẽ chọn ảnh giữ lại và xem danh sách tệp trước khi xác nhận dọn.</p>
             <span class="badge"><AppIcon name="shield" :size="16" /> Không xóa vĩnh viễn</span>
         </section>

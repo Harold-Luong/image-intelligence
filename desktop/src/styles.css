@@ -297,6 +297,24 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); margin: 20px 0
 .cleanup-file-list small { white-space: nowrap; color: var(--muted); }
 .cleanup-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 22px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.retrieval-collection { padding:20px; display:flex; gap:20px; align-items:center; justify-content:space-between; margin-bottom:20px; }
+.retrieval-collection > div { min-width:0; }
+.retrieval-actions { display:flex; flex-wrap:wrap; gap:10px; flex-shrink:0; max-width:300px; }
+.retrieval-layout { display:grid; grid-template-columns:minmax(240px,1fr) minmax(280px,1.4fr); gap:20px; margin:20px 0; }
+.retrieval-query,.retrieval-options {padding:22px; min-width:0;}
+.retrieval-query .image-picker {width:100%;margin:18px 0 12px;height:220px;min-height:0;}
+.retrieval-file-name {display:block;overflow-wrap:anywhere;}
+.retrieval-options fieldset {display:grid;gap:15px;border:0;padding:0;margin:20px 0 0;min-width:0;}
+.retrieval-options label {display:grid;gap:8px;font-size:12px;color:var(--muted);}
+.retrieval-options select,.retrieval-options input[type="number"] {width:100%;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:9px;color:#e5e9e9;font:inherit;}
+.retrieval-options .filter-toggle {display:flex;align-items:center;}
+.retrieval-options .filter-toggle input {flex-shrink:0;}
+.retrieval-threshold {display:grid;grid-template-columns:minmax(0,1fr) 85px;gap:15px;align-items:center;}
+.retrieval-gallery {padding:20px 0;}
+.retrieval-gallery .full-width {margin-top:12px;}
+.retrieval-gallery .badge {margin-top:10px;font-size:10px;}
+@media(max-width:1050px){.retrieval-collection{flex-direction:column;align-items:stretch;}.retrieval-actions{max-width:none;}}
+@media(max-width:760px){.retrieval-layout{grid-template-columns:minmax(0,1fr);}}
 @media (max-width: 1050px) { .duplicate-source { align-items: stretch; flex-direction: column; } .duplicate-source-actions { flex-wrap: wrap; } }
 @media (max-width: 650px) {
     .duplicate-file { grid-template-columns: 18px 48px minmax(0, 1fr); gap: 10px; padding: 10px; }

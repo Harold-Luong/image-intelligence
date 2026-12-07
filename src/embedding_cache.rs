@@ -1,4 +1,3 @@
-
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -13,8 +12,7 @@ const DIMENSIONS: usize = 384;
 
 // Increase this version when preprocessing or
 // embedding extraction logic changes.
-const FEATURE_VERSION: &str =
-    "dinov2-small-cls-preprocess-v1";
+const FEATURE_VERSION: &str = "dinov2-small-cls-preprocess-v1";
 
 pub struct EmbeddingCache {
     connection: Connection,
@@ -42,16 +40,13 @@ pub fn sha256_file(path: &Path) -> Result<String> {
 }
 
 impl EmbeddingCache {
-    pub fn new(
-        database_path: &Path,
-        model_path: &Path,
-    ) -> Result<Self> {
-        let connection =
-            Connection::open(database_path)?;
+    pub fn model_key(&self) -> &str {
+        &self.model_key
+    }
+    pub fn new(database_path: &Path, model_path: &Path) -> Result<Self> {
+        let connection = Connection::open(database_path)?;
 
-        connection.busy_timeout(
-            Duration::from_secs(5)
-        )?;
+        connection.busy_timeout(Duration::from_secs(5))?;
 
         connection.execute_batch(
             "
@@ -73,11 +68,7 @@ impl EmbeddingCache {
 
         let model_hash = sha256_file(model_path)?;
 
-        let model_key = format!(
-            "{}:{}",
-            FEATURE_VERSION,
-            model_hash
-        );
+        let model_key = format!("{}:{}", FEATURE_VERSION, model_hash);
 
         Ok(Self {
             connection,
@@ -85,10 +76,7 @@ impl EmbeddingCache {
         })
     }
 
-    pub fn get(
-        &self,
-        image_hash: &str,
-    ) -> Result<Option<Vec<f32>>> {
+    pub fn get(&self, image_hash: &str) -> Result<Option<Vec<f32>>> {
         let bytes: Option<Vec<u8>> = self
             .connection
             .query_row(
@@ -99,11 +87,7 @@ impl EmbeddingCache {
                   AND model_key = ?2
                   AND dimensions = ?3
                 ",
-                params![
-                    image_hash,
-                    &self.model_key,
-                    DIMENSIONS as i64
-                ],
+                params![image_hash, &self.model_key, DIMENSIONS as i64],
                 |row| row.get(0),
             )
             .optional()?;
@@ -118,14 +102,7 @@ impl EmbeddingCache {
 
         let embedding: Vec<f32> = bytes
             .chunks_exact(4)
-            .map(|chunk| {
-                f32::from_le_bytes([
-                    chunk[0],
-                    chunk[1],
-                    chunk[2],
-                    chunk[3],
-                ])
-            })
+            .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
             .collect();
 
         if !valid_embedding(&embedding) {
@@ -135,15 +112,8 @@ impl EmbeddingCache {
         Ok(Some(embedding))
     }
 
-    pub fn put(
-        &self,
-        image_hash: &str,
-        embedding: &[f32],
-    ) -> Result<()> {
-        ensure!(
-            valid_embedding(embedding),
-            "Invalid embedding"
-        );
+    pub fn put(&self, image_hash: &str, embedding: &[f32]) -> Result<()> {
+        ensure!(valid_embedding(embedding), "Invalid embedding");
 
         let bytes: Vec<u8> = embedding
             .iter()
@@ -160,30 +130,19 @@ impl EmbeddingCache {
             )
             VALUES (?1, ?2, ?3, ?4)
             ",
-            params![
-                image_hash,
-                &self.model_key,
-                DIMENSIONS as i64,
-                bytes
-            ],
+            params![image_hash, &self.model_key, DIMENSIONS as i64, bytes],
         )?;
 
         Ok(())
     }
 }
 
-fn valid_embedding(values: &[f32]) -> bool {
-    if values.len() != DIMENSIONS
-        || !values.iter().all(|v| v.is_finite())
-    {
+pub(crate) fn valid_embedding(values: &[f32]) -> bool {
+    if values.len() != DIMENSIONS || !values.iter().all(|v| v.is_finite()) {
         return false;
     }
 
-    let norm = values
-        .iter()
-        .map(|v| v * v)
-        .sum::<f32>()
-        .sqrt();
+    let norm = values.iter().map(|v| v * v).sum::<f32>().sqrt();
 
     (norm - 1.0).abs() < 0.001
 }

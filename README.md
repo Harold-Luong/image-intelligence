@@ -16,6 +16,7 @@ The current implementation uses DINOv2-Small to extract image embeddings and gro
 - Re-clustering from in-memory embeddings without repeating neural network inference.
 - Query-to-collection image retrieval with exact cosine ranking, threshold/Top-K modes, and SHA-256 duplicate indicators.
 - Optional multi-scale retrieval with Global/Full/Upper/Lower views, independent view caches, cross-view diagnostics, and configurable scoring.
+- Tìm kiếm bằng 1–20 ảnh tham chiếu, fusion MAX/AVERAGE/CENTROID/HYBRID, trọng số tùy chỉnh và hủy tìm kiếm; giữ nguyên kết quả single-reference khi chỉ còn một mẫu hợp lệ.
 - Duplicate detection using SHA-256 plus whole-image matching across resize, format and compression variants, with a quality-based keeper recommendation and confirmed Windows Recycle Bin cleanup.
 - Standalone CLI and CSV export for folder scan results.
 
@@ -340,13 +341,43 @@ Cross-view permits **Full↔Upper** and **Full↔Lower**, in both query/candidat
 
 The existing SQLite database/schema is reused without destructive migration. Global entries keep the exact old key. New keys extend it with CLS type, view identifier and `rgb-letterbox-124-116-104-catmullrom-crop65ceil-v1`; the base key already includes the model SHA-256. Cache lookup is independent per view and keyed by image content. Renames reuse vectors after re-indexing. Corrupt vectors are treated as misses and rebuilt. Changing weights, threshold or Top-K does not invalidate embeddings. Enabling a previously uncomputed view may require inference.
 
-One lazy ONNX session is shared across all missing views in an operation. Images with misses are decoded once into memory; no temporary images or source edits are needed. Identical preprocessed views share inference and an in-memory vector. SQLite keeps independently addressable view rows. A bounded RAM cache holds up to 501 content hashes (500 images plus a query); it also reuses vectors across searches. Global and regional cache hits, RAM hits, new inference counts and identical-view reuse are reported separately; hits count view requests, not unique files. Search statistics cover query plus eligible candidates.
+One lazy ONNX session is shared across all missing views in an operation. Images with misses are decoded once into memory; no temporary images or source edits are needed. Identical preprocessed views share inference and an in-memory vector. SQLite keeps independently addressable view rows. A bounded RAM cache holds up to 520 content hashes (500 images plus 20 references); it also reuses vectors across searches. Global and regional cache hits, RAM hits, new inference counts and identical-view reuse are reported separately; hits count view requests, not unique files. Search statistics cover references plus eligible candidates.
 
 Four Float32 vectors require **6,144 raw bytes/image**, versus 1,536 for Global only: up to 4,608 additional bytes/image, excluding SQLite overhead. A cold four-view image can require four sequential inference calls (three extra if Global is cached). No unbounded parallel inference or approximate index is used. Warm searches still validate files/content and model checksums; total time includes this IO. Feature time includes candidate validation and extraction; scoring/sort timings are separate. Debug builds are significantly slower. Collection paths remain in RAM and the 500-image safeguard is unchanged.
 
 **Example:** start with Weighted Average and all views, prepare the collection, then search from a portrait crop. Compare the same query using Standard and Balanced; inspect which regions drive high scores. Calibrate thresholds on labeled images rather than assuming the previous Global threshold has the same meaning for aggregate scores. Multi-scale does not guarantee character recognition or eliminate background/clothing false positives.
 
-The implementation now includes **Multi-scale Embedding, Multi-scale Retrieval, Cross-view Matching and Combined Similarity Scoring**. Multi-reference Retrieval, feedback/Rocchio, patch matching, face recognition and HNSW remain outside this release. See [evaluation instructions and measured verification](docs/RETRIEVAL_EVALUATION.md#multi-scale-evaluation) for tests, labeled metrics and outstanding dataset scenarios.
+The implementation includes **Multi-scale Embedding, Multi-scale Retrieval, Cross-view Matching, Combined Similarity Scoring and Multi-reference Retrieval**. Feedback/Rocchio, patch matching, face recognition and HNSW remain outside this release. See [evaluation instructions and measured verification](docs/RETRIEVAL_EVALUATION.md#multi-scale-evaluation) for tests, labeled metrics and outstanding dataset scenarios.
+
+### 6.7. Tìm ảnh bằng nhiều ảnh tham chiếu và Hybrid Fusion
+
+Tính năng nằm trong tab **Tìm ảnh tương đồng**, hoạt động offline với DINOv2 hiện có. Không cần GPU, Python, dịch vụ cloud, model mới hoặc thay đổi schema SQLite. Giới hạn hiện tại là **500 ảnh trong thư viện và 1–20 ảnh mẫu**, chưa phải phiên bản hỗ trợ 50.000–100.000 ảnh.
+
+1. Chọn thư mục và lập chỉ mục như trước.
+2. Chọn nhiều ảnh trong hộp thoại hoặc kéo thả ảnh vào trang tìm kiếm đang mở. Dùng **Thêm ảnh mẫu**, **Xóa** hoặc **Xóa tất cả ảnh mẫu** để chỉnh tập tham chiếu. Các ảnh có thể nằm ngoài thư viện.
+3. Chọn **Standard (Global)** hoặc **Multi-scale**. Với nhiều mẫu, chọn fusion; mặc định là **HYBRID**.
+4. Điều chỉnh threshold/Top-K và tùy chọn loại trừ, rồi nhấn **Tìm ảnh**. Đổi fusion hoặc trọng số rồi tìm lại sẽ dùng embedding còn hợp lệ; ứng dụng vẫn kiểm tra tệp, nên đây không phải thao tác tức thời chỉ trên kết quả đang hiển thị.
+5. Mỗi kết quả hiển thị điểm cuối, Max/Average/Centroid, mẫu khớp nhất và bảng điểm từng mẫu. Chi tiết multi-scale thuộc **mẫu có điểm cặp cao nhất**, không phải bảng tổng hợp các crop của mọi mẫu.
+6. **Dùng làm ảnh mẫu** thay toàn bộ tập mẫu bằng ảnh kết quả; **Thêm vào ảnh mẫu** giữ các mẫu cũ. **Hủy tìm kiếm** yêu cầu worker dừng giữa các bước xử lý; bước đọc tệp hoặc suy luận đang chạy có thể cần hoàn tất trước. Embedding đã lưu được giữ lại, kết quả tìm kiếm dở dang không được công bố.
+
+| Fusion | Cách tính |
+| --- | --- |
+| MAX | Điểm cao nhất trong các điểm `Si` |
+| AVERAGE | Trung bình các điểm `Si`, mỗi mẫu có đóng góp bằng nhau |
+| CENTROID | Cosine giữa Global của ứng viên và trung bình Global của các mẫu sau chuẩn hóa L2 |
+| HYBRID | `0,50 × Max + 0,30 × Average + 0,20 × Centroid` theo mặc định |
+
+`Si` là điểm của **một cặp ảnh** theo cấu hình Standard/Multi-scale đang chọn. Không gộp tất cả crop thành một vector. Trọng số Hybrid phải hữu hạn, không âm và có tổng lớn hơn 0; tổng khác 1 được tự động chuẩn hóa. Giao diện hiển thị trọng số chuẩn hóa và có nút đặt lại mặc định. Đây là trọng số khởi điểm, chưa tối ưu theo bộ ảnh thực tế.
+
+**Tương thích một mẫu:** sau khi loại trùng/lỗi, nếu chỉ còn một mẫu hợp lệ, hệ thống gọi lại thuật toán single-reference tương ứng. Không áp dụng công thức Hybrid hay CENTROID để thay đổi điểm cũ; điểm, thứ tự và lọc threshold/Top-K được giữ nguyên. Việc xác thực mẫu và số lần đọc cache có thể khác luồng cũ.
+
+**Trùng và lỗi:** đường dẫn đã chuẩn hóa được loại trùng; khi tìm, các mẫu cùng SHA-256 chỉ đóng góp một lần. Ảnh không đọc được hoặc không có Global embedding hợp lệ bị bỏ qua với cảnh báo; không còn mẫu hợp lệ thì báo lỗi. Thiếu view vùng vẫn được xử lý theo chính sách multi-scale cũ và đánh dấu điểm chưa đầy đủ. Tệp mẫu thay đổi trong quá trình tìm khiến lượt tìm thất bại để tránh dùng kết quả không nhất quán. Tùy chọn bỏ ảnh mẫu áp dụng cho mọi mẫu được chấp nhận; bỏ bản trùng SHA-256 áp dụng với bất kỳ mẫu hợp lệ nào.
+
+**Centroid không ổn định:** nếu norm của vector trung bình ≤ `1e-6`, CENTROID báo lỗi; HYBRID bỏ thành phần centroid và chuẩn hóa lại Max/Average. Nếu hai trọng số còn lại đều bằng 0 thì báo lỗi. MAX/AVERAGE vẫn dùng được; điểm centroid được hiển thị là không có. Khi chỉ dùng Global, CENTROID và AVERAGE có cùng thứ tự lý thuyết nhưng khác thang điểm; không dùng ngưỡng cũ như một ngưỡng đã được hiệu chỉnh cho fusion mới.
+
+Cache dùng nguyên khóa nội dung/model/view hiện có; centroid và trọng số không tạo schema mới. RAM cache giữ tối đa 520 hash. Nhiều mẫu được nạp một lần, ứng viên được duyệt một lần, và chỉ thiếu embedding mới chạy inference. Ở nhánh nhiều mẫu, một ONNX session được dùng chung cho các view thiếu. Nhánh tương thích một mẫu có thể dùng thêm session nếu lần nạp view trước gặp lỗi. Không chạy inference song song không giới hạn.
+
+Điểm fusion không phải xác suất nhận diện đúng hoặc bảo đảm cùng nhân vật. Xem [kiểm thử, benchmark và đánh giá nhiều mẫu](docs/RETRIEVAL_EVALUATION.md#multi-reference-evaluation).
 
 ## 7. Understanding Similarity Scores
 

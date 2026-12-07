@@ -1,4 +1,8 @@
+use crate::operation_state::SearchState;
 use crate::{operation_state::OperationState, scan_commands::ScanState};
+use dinov2_engine::multireference_retrieval::{
+    MultiReferenceOptions, MultiReferenceResponse, retrieve_multireference,
+};
 use dinov2_engine::{
     folder_scan::{ScanProgress, index_folder},
     image_retrieval::{
@@ -15,6 +19,139 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tauri::{AppHandle, Manager, State, ipc::Channel};
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MultiReferenceRequest {
+    pub request_id: String,
+    pub query_images: Vec<String>,
+    pub options: RetrievalOptions,
+    pub fusion: MultiReferenceOptions,
+}
+
+#[derive(serde::Serialize)]
+pub struct SearchError {
+    code: &'static str,
+    message: String,
+}
+impl From<String> for SearchError {
+    fn from(message: String) -> Self {
+        Self {
+            code: "search_failed",
+            message,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn cancel_image_search(
+    searches: State<'_, SearchState>,
+    request_id: String,
+) -> Result<bool, String> {
+    // Cancellation must not acquire OperationState or FeatureMemory, held by the worker.
+    searches.cancel(&request_id)
+}
+
+#[tauri::command]
+pub async fn retrieve_reference_images(
+    app: AppHandle,
+    state: State<'_, ScanState>,
+    operations: State<'_, OperationState>,
+    searches: State<'_, SearchState>,
+    memory: State<'_, MultiScaleState>,
+    request: MultiReferenceRequest,
+    on_progress: Channel<ScanProgress>,
+) -> Result<MultiReferenceResponse, SearchError> {
+    let operation = operations.begin()?;
+    let search = searches.begin(request.request_id)?;
+    let snapshot = state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone()
+        .ok_or_else(|| "Chưa có bộ ảnh".to_string())?;
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let memory = Arc::clone(&memory.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        let model =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/dinov2-small.onnx");
+        let paths = request
+            .query_images
+            .iter()
+            .map(PathBuf::from)
+            .collect::<Vec<_>>();
+        retrieve_multireference(
+            &snapshot,
+            &paths,
+            &model,
+            &data.join("embeddings.db"),
+            &request.options,
+            &request.fusion,
+            &mut *memory.lock().map_err(|e| e.to_string())?,
+            &search.token,
+            |p| {
+                let _ = on_progress.send(p);
+            },
+        )
+        .map_err(|e| SearchError {
+            code: if e
+                .downcast_ref::<dinov2_engine::search_control::SearchCancelled>()
+                .is_some()
+            {
+                "cancelled"
+            } else {
+                "search_failed"
+            },
+            message: format!("{e:#}"),
+        })
+    })
+    .await
+    .map_err(|e| SearchError::from(e.to_string()))?
+}
+
+#[derive(serde::Serialize)]
+pub struct ReferenceSelection {
+    paths: Vec<String>,
+    warnings: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn authorize_reference_images(
+    app: AppHandle,
+    image_paths: Vec<String>,
+) -> Result<ReferenceSelection, String> {
+    if image_paths.len() > 20 {
+        return Err("Chỉ có thể thêm tối đa 20 ảnh mẫu mỗi lần".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut selection = ReferenceSelection {
+            paths: Vec::new(),
+            warnings: Vec::new(),
+        };
+        for input in image_paths {
+            let outcome = (|| -> Result<String, String> {
+                let (path, _, _) = dinov2_engine::multireference_retrieval::inspect_reference(
+                    &PathBuf::from(&input),
+                )
+                .map_err(|e| e.to_string())?;
+                app.asset_protocol_scope()
+                    .allow_file(&path)
+                    .map_err(|e| e.to_string())?;
+                path.to_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| "Đường dẫn không phải Unicode".into())
+            })();
+            match outcome {
+                Ok(path) => selection.paths.push(path),
+                Err(e) => selection.warnings.push(format!("{input}: {e}")),
+            }
+        }
+        Ok(selection)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
 #[derive(Default)]
 pub struct MultiScaleState(pub Arc<Mutex<FeatureMemory>>);

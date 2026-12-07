@@ -16,7 +16,7 @@ export interface ScoreBreakdown {
     missing_candidate_views: ImageView[]; applied_weights: number[]; degraded: boolean;
 }
 export interface CacheStats { global_cache_hits: number; multiscale_cache_hits: number; memory_hits: number;
-    new_global_embeddings: number; new_multiscale_embeddings: number; identical_views_reused: number }
+    new_global_embeddings: number; new_multiscale_embeddings: number; identical_views_reused: number; inference_ms: number }
 export interface MultiScaleMetadata { search_mode: string; configuration: MultiScaleOptions; cache: CacheStats;
     feature_extraction_ms: number; similarity_ms: number; sort_ms: number }
 export interface PreparationResponse { processed: number; failed: number; elapsed_ms: number; cache: CacheStats; warnings: string[] }

@@ -3,11 +3,14 @@ pub mod embedding_cache;
 pub mod folder_scan;
 pub mod image_retrieval;
 pub mod model;
+pub mod multireference_retrieval;
 pub mod multiscale;
 pub mod multiscale_retrieval;
 pub mod multiscale_similarity;
 pub mod preprocess;
+pub mod reference_fusion;
 pub mod retrieval_evaluation;
+pub mod search_control;
 
 pub use model::DinoV2;
 

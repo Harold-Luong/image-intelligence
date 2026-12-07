@@ -4,7 +4,7 @@ use crate::{
     embedding_cache::{EmbeddingCache, sha256_file},
     folder_scan::{ScanProgress, ScanSnapshot},
     image_retrieval::{FileStamp, RetrievalHit, RetrievalOptions, RetrievalResponse},
-    multiscale::{CacheStats, FeatureMemory, MultiScaleFeatures, load_features},
+    multiscale::{CacheStats, FeatureMemory, MultiScaleFeatures, load_features_cancellable},
     multiscale_similarity::{MultiScaleOptions, compare_features},
 };
 use anyhow::{Context, Result, ensure};
@@ -29,7 +29,7 @@ pub struct PreparationResponse {
     pub warnings: Vec<String>,
 }
 
-fn checked_candidate(
+pub(crate) fn checked_candidate(
     snapshot: &ScanSnapshot,
     feature: &crate::folder_scan::ImageFeature,
 ) -> Result<()> {
@@ -64,15 +64,16 @@ fn progress(
     });
 }
 
-struct Extraction<'a> {
+pub(crate) struct Extraction<'a> {
     cache: EmbeddingCache,
     memory: &'a mut FeatureMemory,
     model: Option<DinoV2>,
     model_path: &'a Path,
-    stats: CacheStats,
+    pub(crate) stats: CacheStats,
+    cancellation: crate::search_control::SearchCancellation,
 }
 impl<'a> Extraction<'a> {
-    fn new(
+    pub(crate) fn new(
         snapshot: &ScanSnapshot,
         model_path: &'a Path,
         cache_path: &Path,
@@ -90,9 +91,16 @@ impl<'a> Extraction<'a> {
             model: None,
             model_path,
             stats: CacheStats::default(),
+            cancellation: Default::default(),
         })
     }
-    fn load(
+    pub(crate) fn set_cancellation(
+        &mut self,
+        cancellation: &crate::search_control::SearchCancellation,
+    ) {
+        self.cancellation = cancellation.clone();
+    }
+    pub(crate) fn load(
         &mut self,
         path: &Path,
         hash: &str,
@@ -103,7 +111,7 @@ impl<'a> Extraction<'a> {
         let model = &mut self.model;
         let model_path = self.model_path;
         let expected_key = self.cache.model_key();
-        load_features(
+        load_features_cancellable(
             path,
             hash,
             &config.views(),
@@ -131,6 +139,7 @@ impl<'a> Extraction<'a> {
             },
             phase,
             warnings,
+            &self.cancellation,
         )
     }
 }
@@ -165,12 +174,39 @@ pub fn retrieve_multiscale(
     options: &RetrievalOptions,
     config: &MultiScaleOptions,
     memory: &mut FeatureMemory,
-    mut on_progress: impl FnMut(ScanProgress),
+    on_progress: impl FnMut(ScanProgress),
 ) -> Result<RetrievalResponse> {
+    retrieve_multiscale_cancellable(
+        snapshot,
+        query_path,
+        model_path,
+        cache_path,
+        options,
+        config,
+        memory,
+        on_progress,
+        &Default::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // Preserve the existing retrieval API and add cancellation.
+pub fn retrieve_multiscale_cancellable(
+    snapshot: &ScanSnapshot,
+    query_path: &Path,
+    model_path: &Path,
+    cache_path: &Path,
+    options: &RetrievalOptions,
+    config: &MultiScaleOptions,
+    memory: &mut FeatureMemory,
+    mut on_progress: impl FnMut(ScanProgress),
+    cancellation: &crate::search_control::SearchCancellation,
+) -> Result<RetrievalResponse> {
+    cancellation.check()?;
     let start = Instant::now();
     options.validate()?;
     config.validate()?;
     let mut extraction = Extraction::new(snapshot, model_path, cache_path, memory)?;
+    extraction.set_cancellation(cancellation);
     let query_path = query_path
         .canonicalize()
         .context("Query image unavailable")?;
@@ -197,6 +233,7 @@ pub fn retrieve_multiscale(
     let mut hits = Vec::new();
     let mut failed = 0;
     for (i, feature) in snapshot.features.iter().enumerate() {
+        cancellation.check()?;
         if options.exclude_query && feature.path == query_path {
             continue;
         }
@@ -244,6 +281,7 @@ pub fn retrieve_multiscale(
                 multiscale: Some(detail),
             }))
         })();
+        cancellation.check()?;
         match result {
             Ok(Some(hit)) => hits.push(hit),
             Ok(None) => {}
@@ -257,6 +295,7 @@ pub fn retrieve_multiscale(
         }
     }
     let total_candidates = hits.len();
+    cancellation.check()?;
     progress(&mut on_progress, "sorting", total, total, failed);
     let sorting = Instant::now();
     let (total_matches, results) = finish_ranking(hits, options)?;

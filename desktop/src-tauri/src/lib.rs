@@ -16,6 +16,7 @@ pub fn run() {
         .manage(retrieval_commands::MultiScaleState::default())
         .manage(duplicate_commands::DuplicateState::default())
         .manage(operation_state::OperationState::default())
+        .manage(operation_state::SearchState::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -29,6 +30,9 @@ pub fn run() {
             retrieval_commands::retrieve_multiscale_images,
             retrieval_commands::prepare_multiscale_collection,
             retrieval_commands::image_view_previews,
+            retrieval_commands::retrieve_reference_images,
+            retrieval_commands::cancel_image_search,
+            retrieval_commands::authorize_reference_images,
             duplicate_commands::scan_duplicate_images,
             duplicate_commands::recycle_duplicate_group
         ])

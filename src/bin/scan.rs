@@ -1,6 +1,5 @@
-
-use anyhow::{ensure, Result};
-use dinov2_engine::{cosine_similarity, DinoV2};
+use anyhow::{Result, ensure};
+use dinov2_engine::{DinoV2, cosine_similarity};
 
 use std::{
     env,
@@ -16,10 +15,7 @@ struct ImageFeature {
 }
 
 // Recursively scan image files.
-fn scan_images(
-    dir: &Path,
-    images: &mut Vec<PathBuf>,
-) -> Result<()> {
+fn scan_images(dir: &Path, images: &mut Vec<PathBuf>) -> Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -34,10 +30,7 @@ fn scan_images(
                 .unwrap_or("")
                 .to_lowercase();
 
-            if matches!(
-                extension.as_str(),
-                "jpg" | "jpeg" | "png" | "webp" | "bmp"
-            ) {
+            if matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "bmp") {
                 images.push(path);
             }
         }
@@ -48,19 +41,13 @@ fn scan_images(
 
 // Escape paths for CSV output.
 fn csv_path(path: &Path) -> String {
-    format!(
-        "\"{}\"",
-        path.to_string_lossy().replace('"', "\"\"")
-    )
+    format!("\"{}\"", path.to_string_lossy().replace('"', "\"\""))
 }
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
 
-    ensure!(
-        args.len() >= 2,
-        "Usage: scan <directory> [threshold]"
-    );
+    ensure!(args.len() >= 2, "Usage: scan <directory> [threshold]");
 
     let directory = Path::new(&args[1]);
 
@@ -89,9 +76,7 @@ fn main() -> Result<()> {
     println!("Threshold: {}", threshold);
 
     // Step 2: Load model only once.
-    let mut model = DinoV2::new(
-        "models/dinov2-small.onnx"
-    )?;
+    let mut model = DinoV2::new("models/dinov2-small.onnx")?;
 
     // Step 3: Extract embeddings.
     let mut features = Vec::new();
@@ -115,11 +100,7 @@ fn main() -> Result<()> {
                 });
             }
             Err(error) => {
-                eprintln!(
-                    "Skipped {}: {}",
-                    path.display(),
-                    error
-                );
+                eprintln!("Skipped {}: {}", path.display(), error);
             }
         }
     }
@@ -131,22 +112,14 @@ fn main() -> Result<()> {
     fs::create_dir_all("output")?;
 
     // Step 4: Compare all image pairs.
-    let mut similarity_file = BufWriter::new(
-        File::create("output/similarity.csv")?
-    );
+    let mut similarity_file = BufWriter::new(File::create("output/similarity.csv")?);
 
-    writeln!(
-        similarity_file,
-        "image_a,image_b,similarity,matched"
-    )?;
+    writeln!(similarity_file, "image_a,image_b,similarity,matched")?;
 
     for i in 0..features.len() {
         for j in (i + 1)..features.len() {
-            let score = cosine_similarity(
-                &features[i].embedding,
-                &features[j].embedding,
-            )
-            .clamp(-1.0, 1.0);
+            let score =
+                cosine_similarity(&features[i].embedding, &features[j].embedding).clamp(-1.0, 1.0);
 
             writeln!(
                 similarity_file,
@@ -169,22 +142,13 @@ fn main() -> Result<()> {
         let mut best_group: Option<usize> = None;
         let mut best_score = -1.0_f32;
 
-        for (group_id, members) in
-            groups.iter().enumerate()
-        {
+        for (group_id, members) in groups.iter().enumerate() {
             let minimum_score = members
                 .iter()
-                .map(|&j| {
-                    cosine_similarity(
-                        &features[i].embedding,
-                        &features[j].embedding,
-                    )
-                })
+                .map(|&j| cosine_similarity(&features[i].embedding, &features[j].embedding))
                 .fold(1.0_f32, f32::min);
 
-            if minimum_score >= threshold
-                && minimum_score > best_score
-            {
+            if minimum_score >= threshold && minimum_score > best_score {
                 best_group = Some(group_id);
                 best_score = minimum_score;
             }
@@ -201,23 +165,15 @@ fn main() -> Result<()> {
     }
 
     // Step 6: Export groups.
-    let mut groups_file = BufWriter::new(
-        File::create("output/groups.csv")?
-    );
+    let mut groups_file = BufWriter::new(File::create("output/groups.csv")?);
 
     writeln!(
         groups_file,
         "group_id,image_path,group_size,similarity_to_representative"
     )?;
 
-    for (group_id, members) in
-        groups.iter().enumerate()
-    {
-        println!(
-            "Group_{:03}: {} images",
-            group_id + 1,
-            members.len()
-        );
+    for (group_id, members) in groups.iter().enumerate() {
+        println!("Group_{:03}: {} images", group_id + 1, members.len());
 
         let representative = members[0];
 

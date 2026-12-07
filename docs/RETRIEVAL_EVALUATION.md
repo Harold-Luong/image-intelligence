@@ -148,3 +148,109 @@ A second CLI smoke run used one synthetic query and three candidates (copy, uppe
 | Labeled evaluation CLI | Executed successfully for all five scorers on the second synthetic fixture; metrics reported above. |
 | Formatting | Changed Rust files pass targeted rustfmt. Whole-repository `cargo fmt --check` still reports pre-existing differences in untouched `src/main.rs` and `src/bin/scan.rs`; it is not reported as passing. |
 | `git diff --check` | Passed. |
+
+## Multi-reference evaluation
+
+Phạm vi: 1–20 ảnh mẫu, tối đa 500 ảnh trong thư viện, DINOv2 CPU và cache SQLite hiện có. Chưa có cam kết về độ chính xác nhận diện chủ thể hoặc hiệu năng trên 50.000–100.000 ảnh.
+
+### Kiểm thử có thể chạy lại
+
+```bash
+cargo fmt --check
+cargo clippy --lib --tests --examples
+cargo test
+cargo test --release --test multireference_model -- --ignored --nocapture
+cargo run --release --example benchmark_multireference -- 50
+cd desktop
+npm run build
+cargo test --manifest-path src-tauri/Cargo.toml --lib
+cargo build --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
+# Với Vite đang chạy, Playwright và Edge đã cài:
+node scripts/smoke-retrieval.mjs
+```
+
+`PLAYWRIGHT_MODULE` có thể trỏ tới file ESM của Playwright bên ngoài dependencies dự án. Browser smoke dùng IPC giả lập, bao gồm lựa chọn nhiều ảnh, thêm/xóa/xóa hết, giới hạn 20 mẫu, sự kiện drop của Tauri, bốn fusion mode, trọng số, chi tiết điểm, hủy, và hồi quy Standard/Multi-scale ở 640/1280 px.
+
+Native smoke sử dụng `scripts/create-retrieval-fixture.mjs` để tạo PNG tổng hợp trong thư mục mới, rồi `scripts/smoke-multireference-native.mjs` với `MULTIREFERENCE_FIXTURE`, `NATIVE_CDP` (mặc định port 9237) và ứng dụng test có `APPDATA`/`WEBVIEW2_USER_DATA_FOLDER` riêng. Script kiểm tra IPC thật, ONNX, quyền xem ảnh qua asset protocol, parity một mẫu, loại trùng, fusion, hủy và tìm lại. Không chạy trên cache/thư viện thật của người dùng. Script không tự động thao tác hộp thoại chọn tệp Windows hay động tác kéo chuột từ Explorer.
+
+Unit test dùng vector được kiểm soát và model giả; cache miss ngoài dự kiến sẽ không thể chạy ONNX. Các nhóm kiểm tra gồm:
+
+- Một mẫu cho kết quả và thứ tự giống Standard và cả bốn strategy multi-scale, kể cả khi điểm Global khác điểm vùng.
+- Công thức fusion, trọng số hữu hạn rất lớn, tổng bằng 0, giá trị âm/NaN/Infinity, centroid gần 0 và fallback.
+- Threshold bao gồm biên, Top-K, thứ tự hòa điểm theo path và cache reuse khi đổi fusion.
+- Mẫu trùng path/hash, mẫu hỏng/mất, số mẫu 0/21, loại trừ theo nhiều mẫu và chỉ còn một mẫu sau khi lọc.
+- Hủy trong giai đoạn xử lý mẫu/tính điểm, mẫu đổi giữa lượt tìm và ứng viên mất.
+- Backend chỉ hủy request ID đang chạy; thao tác cũ không hủy nhầm lượt mới.
+
+### Đánh giá bằng tập tham chiếu có nhãn
+
+Định dạng `references.tsv`: mỗi dòng là `group_id<TAB>reference_path`. Một group có 1–20 mẫu. Định dạng `labels.tsv`: `group_id<TAB>candidate_path<TAB>0|1`, gán nhãn mọi ứng viên theo mục tiêu của **cả tập mẫu**. Path tương đối được tính từ thư mục chứa TSV tương ứng. Dòng trống hoặc bắt đầu bằng `#` được bỏ qua.
+
+```text
+# references.tsv
+character_a	queries/front.png
+character_a	queries/side.png
+```
+
+```text
+# labels.tsv
+character_a	collection/variant.png	1
+character_a	collection/unrelated.png	0
+```
+
+```bash
+cargo run --release --example evaluate_multireference -- /path/to/collection references.tsv labels.tsv 10 0.70 multiscale
+# So sánh cùng bộ nhãn với Global:
+cargo run --release --example evaluate_multireference -- /path/to/collection references.tsv labels.tsv 10 0.70 global
+```
+
+Runner so sánh single-reference (mẫu đầu tiên trong group), MAX, AVERAGE, CENTROID và HYBRID trên cùng toàn bộ ứng viên. Không lọc trước bằng Global, threshold hay Top-K; hàm đánh giá áp dụng K/ngưỡng sau để tính Precision@K, Recall@K, AP, FPR và FNR. In mAP theo mode ra stderr. Nếu có ảnh bị bỏ qua, thiếu nhãn, trùng mẫu hoặc thiếu view thì dừng để tránh báo cáo chỉ số từ tập dữ liệu không đầy đủ. Cache đánh giá nằm cạnh labels dưới tên `*.multireference.db`.
+
+Không chọn lại ảnh baseline sau khi đã nhìn kết quả để làm lợi cho một phương pháp. Tách dữ liệu hiệu chỉnh trọng số/ngưỡng khỏi dữ liệu đánh giá cuối. Các mode chạy tuần tự có dùng chung cache; thời gian của chúng không phải các phép đo cold độc lập. Các nhãn nhân vật, ảnh biến đổi từ cùng nguồn và ảnh chỉ giống bố cục cần được định nghĩa riêng theo mục tiêu tìm kiếm.
+
+### Cách đọc benchmark
+
+`benchmark_multireference` sinh 50 ảnh ứng viên 160×240 và 20 ảnh mẫu khác nội dung, trong thư mục tạm; không dùng ảnh cá nhân. Chạy các kích thước 1/3/5/10/20 mẫu, mỗi kích thước có SQLite riêng. Bật đủ bốn view và cross-view, Weighted Average bên trong, HYBRID bên ngoài, Top-20.
+
+- `cold_regions`: Global thư viện đã được lập chỉ mục; view vùng và các mẫu chưa được chuẩn bị. Thời gian lập chỉ mục có cột riêng.
+- `sqlite`: tạo lại RAM cache, tái sử dụng SQLite vừa ghi.
+- `ram`: tiếp tục với RAM cache của lượt SQLite.
+- `inference_including_lazy_load_ms`: thời gian callback suy luận, bao gồm nạp/kiểm tra model lần đầu khi cần. Không phải thời gian thuần ONNX kernel.
+- `feature_ms`: gồm kiểm tra tệp, đọc cache, tiền xử lý và suy luận; `total_ms` còn gồm kiểm tra cuối và tạo kết quả.
+- Ngoài benchmark multi-scale này, nhánh tương thích Standard một mẫu chưa có thời gian chi tiết từ API cũ: `feature_extraction_ms` chỉ đo bước chuẩn bị mẫu, `similarity_ms`/`sort_ms` bằng 0 là chưa đo riêng. UI chỉ hiển thị tổng và thời gian suy luận cho nhánh đó.
+- Cache hits tính theo yêu cầu view, không phải số ảnh. Nhánh một mẫu còn gọi pipeline cũ để giữ parity nên có lượt đọc cache bổ sung. Hit rate = hits / (hits + embedding mới + view giống nhau dùng lại).
+- `raw_vector_bytes_upper_bound`: dung lượng vector Float32 của snapshot Global cộng RAM feature ở quy mô fixture. Không phải RAM thực của toàn bộ tiến trình; ONNX, ảnh giải mã và các cấu trúc khác chiếm thêm bộ nhớ.
+
+Benchmark tổng hợp chỉ đo hiệu năng/correctness. Chưa đủ để kết luận multi-reference cải thiện nhận diện nhân vật hoặc suy rộng lên 100.000 ảnh.
+
+### Kết quả đo trong lần triển khai này
+
+Windows x64, Intel Core i5-12400F, bản Rust release, ONNX dùng 4 intra-op threads. Fixture và cache độc lập cho từng kích thước; không chạy các lượt benchmark song song. Bảng dưới ghi tổng thời gian tìm kiếm, không bao gồm bước index Global trước đó (3.370–3.428 ms mỗi bộ 50 ảnh).
+
+| Số mẫu | Ảnh ứng viên | Cold vùng (ms) | SQLite (ms) | RAM (ms) | Embedding mới ở cold | Embedding mới ở SQLite/RAM |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 50 | 10.236 | 240 | 236 | 154 | 0 / 0 |
+| 3 | 50 | 10.271 | 128 | 122 | 162 | 0 / 0 |
+| 5 | 50 | 11.042 | 130 | 125 | 170 | 0 / 0 |
+| 10 | 50 | 12.009 | 132 | 127 | 190 | 0 / 0 |
+| 20 | 50 | 14.886 | 138 | 136 | 230 | 0 / 0 |
+
+Dấu chấm trong bảng là phân cách hàng nghìn. Cả SQLite và RAM đều đạt hit rate 100% theo cách đếm yêu cầu view. Lượt 20 mẫu dùng RAM dành khoảng 7 ms cho tính điểm; phần lớn tổng thời gian còn lại là kiểm tra/cache/I/O. Một mẫu chậm hơn các lượt nhiều mẫu đã cache vì còn đi qua pipeline tương thích cũ và kiểm tra model bổ sung. Không dùng tỷ lệ này để suy ra nhiều mẫu luôn nhanh hơn một mẫu ở dữ liệu khác.
+
+Peak working set quan sát được của **toàn bộ tiến trình benchmark**: 240.136.192 byte, khoảng **229,01 MiB**, lấy từ `PeakWorkingSet64` khi chạy. Đây không phải mức tăng RAM riêng của fusion. Dung lượng vector Float32 ước tính cho lượt lớn nhất là 506.880 byte; ONNX và phần xử lý ảnh chiếm bộ nhớ ngoài con số đó. Các phép đo thời gian không phải SLA và có thể thay đổi theo kích thước file, ổ đĩa, cache hệ điều hành và tải máy.
+
+Runner nhãn đã chạy trên fixture ba ứng viên (bản sao, crop trên, ảnh checkerboard khác), hai mẫu và K=2/ngưỡng 0,70. Cả single-reference, MAX, AVERAGE, CENTROID và HYBRID đều có Precision@2 = Recall@2 = AP = 1, FPR = FNR = 0. **Fixture này không chứng minh cải thiện độ chính xác**, vì baseline cũng đạt tối đa. Chưa có bộ ảnh nhân vật thực tế có nhãn để đánh giá mục tiêu đổi trang phục/nền/tư thế.
+
+### Bản đồ thay đổi
+
+| Nhóm | File |
+| --- | --- |
+| Mới: thuật toán và điều phối | `src/reference_fusion.rs`, `src/search_control.rs`, `src/multireference_retrieval.rs` |
+| Mới: kiểm thử | `src/multireference_retrieval/tests.rs`, `tests/multireference_model.rs` |
+| Mới: benchmark và đánh giá | `examples/benchmark_multireference.rs`, `examples/evaluate_multireference.rs` |
+| Mới: kiểu frontend và native smoke | `desktop/src/multireference.ts`, `desktop/scripts/create-retrieval-fixture.mjs`, `desktop/scripts/smoke-multireference-native.mjs` |
+| Sửa: tái sử dụng pipeline/cancellation/cache | `src/lib.rs`, `src/image_retrieval.rs`, `src/multiscale.rs`, `src/multiscale_retrieval.rs` |
+| Sửa: Tauri commands và trạng thái | `desktop/src-tauri/src/lib.rs`, `desktop/src-tauri/src/operation_state.rs`, `desktop/src-tauri/src/retrieval_commands.rs` |
+| Sửa: giao diện và browser smoke | `desktop/src/components/ImageRetrieval.vue`, `desktop/src/multiscale.ts`, `desktop/src/styles.css`, `desktop/scripts/smoke-retrieval.mjs` |
+| Sửa: tài liệu | `README.md`, `docs/RETRIEVAL_EVALUATION.md` |
+| Chỉ định dạng bằng rustfmt | `src/main.rs`, `src/bin/scan.rs`, `desktop/src-tauri/src/commands.rs` |

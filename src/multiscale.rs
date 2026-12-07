@@ -156,11 +156,40 @@ pub struct CacheStats {
     pub new_global_embeddings: usize,
     pub new_multiscale_embeddings: usize,
     pub identical_views_reused: usize,
+    pub inference_ms: u64,
 }
 
 /// Decode only when a view is missing; one decoder and one caller-owned session per operation.
 /// Cache writes are keyed to the exact decoded bytes, even if a file is concurrently replaced.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)] // Compatibility helper for existing extraction tests.
 pub(crate) fn load_features(
+    path: &Path,
+    hash: &str,
+    views: &[ImageView],
+    cache: &EmbeddingCache,
+    memory: &mut FeatureMemory,
+    stats: &mut CacheStats,
+    infer: impl FnMut(Vec<f32>) -> Result<Vec<f32>>,
+    phase: impl FnMut(&str),
+    warnings: &mut Vec<String>,
+) -> Result<MultiScaleFeatures> {
+    load_features_cancellable(
+        path,
+        hash,
+        views,
+        cache,
+        memory,
+        stats,
+        infer,
+        phase,
+        warnings,
+        &Default::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // Existing extraction dependencies plus cooperative cancellation.
+pub(crate) fn load_features_cancellable(
     path: &Path,
     hash: &str,
     views: &[ImageView],
@@ -170,11 +199,14 @@ pub(crate) fn load_features(
     mut infer: impl FnMut(Vec<f32>) -> Result<Vec<f32>>,
     mut phase: impl FnMut(&str),
     warnings: &mut Vec<String>,
+    cancellation: &crate::search_control::SearchCancellation,
 ) -> Result<MultiScaleFeatures> {
+    cancellation.check()?;
     memory.use_model(cache.model_key());
     phase("loading_cache");
     let mut features = MultiScaleFeatures::new();
     for &view in views {
+        cancellation.check()?;
         let mem = memory.entries.get(hash).and_then(|f| f.get(&view)).cloned();
         let value = if let Some(v) = mem {
             stats.memory_hits += 1;
@@ -207,6 +239,7 @@ pub(crate) fn load_features(
         }
         phase("generating_views");
         for &view in views {
+            cancellation.check()?;
             if features.contains_key(&view) {
                 continue;
             }
@@ -216,7 +249,12 @@ pub(crate) fn load_features(
                     stats.identical_views_reused += 1;
                     Arc::clone(v)
                 } else {
-                    let v = infer(preprocess::normalize(&pixels))?;
+                    let tensor = preprocess::normalize(&pixels);
+                    let started = std::time::Instant::now();
+                    let outcome = infer(tensor);
+                    stats.inference_ms += started.elapsed().as_millis() as u64;
+                    let v = outcome?;
+                    cancellation.check()?;
                     ensure!(valid_embedding(&v), "Invalid embedding for {view:?}");
                     if view == ImageView::Global {
                         stats.new_global_embeddings += 1;
@@ -237,8 +275,9 @@ pub(crate) fn load_features(
             }
         }
     }
-    // Bound memory to a 500-image collection plus a query. SQLite remains authoritative.
-    if !memory.entries.contains_key(hash) && memory.entries.len() >= 501 {
+    cancellation.check()?;
+    // 500 candidates plus up to 20 references. SQLite remains authoritative.
+    if !memory.entries.contains_key(hash) && memory.entries.len() >= 520 {
         memory.entries.pop_first();
     }
     memory

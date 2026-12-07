@@ -302,6 +302,19 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); margin: 20px 0
 .retrieval-actions { display:flex; flex-wrap:wrap; gap:10px; flex-shrink:0; max-width:300px; }
 .retrieval-layout { display:grid; grid-template-columns:minmax(240px,1fr) minmax(280px,1.4fr); gap:20px; margin:20px 0; }
 .retrieval-query,.retrieval-options {padding:22px; min-width:0;}
+.reference-drop-active {outline:2px solid var(--accent);outline-offset:3px;}
+.reference-actions {display:flex;flex-wrap:wrap;gap:8px;}
+.reference-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:10px;margin-top:16px;}
+.reference-card {min-width:0;border:1px solid var(--border);border-radius:8px;padding:8px;display:grid;gap:6px;}
+.reference-card > span {font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.reference-thumb {padding:0;border:0;background:transparent;cursor:pointer;}
+.reference-thumb img {width:100%;height:80px;object-fit:contain;display:block;}
+.reference-card .button {padding:6px;font-size:11px;}
+.reference-notice {white-space:pre-line;overflow-wrap:anywhere;}
+.fusion-controls {font-size:12px;color:var(--muted);}
+.fusion-controls label {margin:12px 0;}
+.reference-score-detail {font-size:12px;margin-top:10px;overflow-wrap:anywhere;}
+.reference-score-link {border:0;padding:0;background:transparent;color:var(--accent);text-align:left;cursor:pointer;overflow-wrap:anywhere;}
 .retrieval-query .image-picker {width:100%;margin:18px 0 12px;height:220px;min-height:0;}
 .retrieval-file-name {display:block;overflow-wrap:anywhere;}
 .retrieval-options fieldset {display:grid;gap:15px;border:0;padding:0;margin:20px 0 0;min-width:0;}

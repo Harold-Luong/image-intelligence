@@ -210,16 +210,36 @@ pub fn retrieve_similar_images(
     cache_path: &Path,
     options: &RetrievalOptions,
 ) -> Result<RetrievalResponse> {
-    retrieve_with(
+    retrieve_similar_images_cancellable(
+        snapshot,
+        query_path,
+        model_path,
+        cache_path,
+        options,
+        &Default::default(),
+    )
+}
+
+pub fn retrieve_similar_images_cancellable(
+    snapshot: &ScanSnapshot,
+    query_path: &Path,
+    model_path: &Path,
+    cache_path: &Path,
+    options: &RetrievalOptions,
+    cancellation: &crate::search_control::SearchCancellation,
+) -> Result<RetrievalResponse> {
+    retrieve_with_cancellable(
         snapshot,
         query_path,
         model_path,
         cache_path,
         options,
         |path| DinoV2::new(model_path)?.embed(path),
+        cancellation,
     )
 }
 
+#[cfg(test)]
 fn retrieve_with(
     snapshot: &ScanSnapshot,
     query_path: &Path,
@@ -228,6 +248,27 @@ fn retrieve_with(
     options: &RetrievalOptions,
     infer: impl FnOnce(&Path) -> Result<Vec<f32>>,
 ) -> Result<RetrievalResponse> {
+    retrieve_with_cancellable(
+        snapshot,
+        query_path,
+        model_path,
+        cache_path,
+        options,
+        infer,
+        &Default::default(),
+    )
+}
+
+fn retrieve_with_cancellable(
+    snapshot: &ScanSnapshot,
+    query_path: &Path,
+    model_path: &Path,
+    cache_path: &Path,
+    options: &RetrievalOptions,
+    infer: impl FnOnce(&Path) -> Result<Vec<f32>>,
+    cancellation: &crate::search_control::SearchCancellation,
+) -> Result<RetrievalResponse> {
+    cancellation.check()?;
     let start = Instant::now();
     options.validate()?;
     ensure!(
@@ -254,6 +295,7 @@ fn retrieve_with(
         None => infer(&query_path)?,
     };
     ensure!(valid_embedding(&vector), "Invalid query embedding");
+    cancellation.check()?;
     ensure!(
         before == FileStamp::read(&query_path)? && sha256_file(&query_path)? == hash,
         "Query image changed during search; retry"
@@ -265,6 +307,7 @@ fn retrieve_with(
     let mut warnings = Vec::new();
     let mut candidates = Vec::with_capacity(snapshot.features.len());
     for feature in &snapshot.features {
+        cancellation.check()?;
         let checked = (|| -> Result<()> {
             ensure!(
                 feature.path.canonicalize()? == feature.path
@@ -310,6 +353,7 @@ fn retrieve_with(
         candidates,
         options,
     )?;
+    cancellation.check()?;
     ensure!(
         before == FileStamp::read(&query_path)?,
         "Query image changed during search; retry"

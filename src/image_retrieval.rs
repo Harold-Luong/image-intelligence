@@ -81,6 +81,8 @@ pub struct RetrievalHit {
     pub file_name: String,
     pub similarity: f32,
     pub is_exact_duplicate: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub multiscale: Option<crate::multiscale_similarity::ScoreBreakdown>,
 }
 #[derive(Debug, Serialize)]
 pub struct RetrievalResponse {
@@ -100,6 +102,8 @@ pub struct RetrievalResponse {
     pub elapsed_ms: u64,
     pub results: Vec<RetrievalHit>,
     pub warnings: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub multiscale: Option<crate::multiscale_retrieval::MultiScaleMetadata>,
 }
 #[derive(Debug, Serialize)]
 pub struct CollectionInfo {
@@ -181,6 +185,7 @@ pub fn rank_candidates<'a>(
                 .into_owned(),
             similarity,
             is_exact_duplicate: exact,
+            multiscale: None,
         });
     }
     hits.sort_by(|a, b| {
@@ -327,6 +332,7 @@ fn retrieve_with(
         elapsed_ms: start.elapsed().as_millis() as u64,
         results,
         warnings,
+        multiscale: None,
     })
 }
 

@@ -5,8 +5,19 @@ use dinov2_engine::{
         CollectionInfo, RetrievalOptions, RetrievalResponse, retrieve_similar_images as retrieve,
     },
 };
-use std::{path::PathBuf, sync::Arc};
+use dinov2_engine::{
+    multiscale::{FeatureMemory, ViewPreview, preview_views},
+    multiscale_retrieval::{PreparationResponse, prepare_multiscale, retrieve_multiscale},
+    multiscale_similarity::MultiScaleOptions,
+};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 use tauri::{AppHandle, Manager, State, ipc::Channel};
+
+#[derive(Default)]
+pub struct MultiScaleState(pub Arc<Mutex<FeatureMemory>>);
 
 #[tauri::command]
 pub fn indexed_collection(state: State<'_, ScanState>) -> Result<Option<CollectionInfo>, String> {
@@ -81,6 +92,98 @@ pub async fn retrieve_similar_images(
             &options,
         )
         .map_err(|e| format!("Không thể tìm ảnh: {e:#}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn retrieve_multiscale_images(
+    app: AppHandle,
+    state: State<'_, ScanState>,
+    operations: State<'_, OperationState>,
+    memory: State<'_, MultiScaleState>,
+    query_image: String,
+    options: RetrievalOptions,
+    config: MultiScaleOptions,
+    on_progress: Channel<ScanProgress>,
+) -> Result<RetrievalResponse, String> {
+    let operation = operations.begin()?;
+    options.validate().map_err(|e| e.to_string())?;
+    config.validate().map_err(|e| e.to_string())?;
+    let snapshot = state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone()
+        .ok_or("Chưa có bộ ảnh")?;
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let memory = Arc::clone(&memory.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        let model =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/dinov2-small.onnx");
+        retrieve_multiscale(
+            &snapshot,
+            &PathBuf::from(query_image),
+            &model,
+            &data.join("embeddings.db"),
+            &options,
+            &config,
+            &mut *memory.lock().map_err(|e| e.to_string())?,
+            |p| {
+                let _ = on_progress.send(p);
+            },
+        )
+        .map_err(|e| format!("Không thể tìm ảnh multi-scale: {e:#}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn prepare_multiscale_collection(
+    app: AppHandle,
+    state: State<'_, ScanState>,
+    operations: State<'_, OperationState>,
+    memory: State<'_, MultiScaleState>,
+    config: MultiScaleOptions,
+    on_progress: Channel<ScanProgress>,
+) -> Result<PreparationResponse, String> {
+    let operation = operations.begin()?;
+    let snapshot = state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone()
+        .ok_or("Chưa có bộ ảnh")?;
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let memory = Arc::clone(&memory.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        let model =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/dinov2-small.onnx");
+        prepare_multiscale(
+            &snapshot,
+            &model,
+            &data.join("embeddings.db"),
+            &config,
+            &mut *memory.lock().map_err(|e| e.to_string())?,
+            |p| {
+                let _ = on_progress.send(p);
+            },
+        )
+        .map_err(|e| format!("Không thể chuẩn bị multi-scale: {e:#}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn image_view_previews(image_path: String) -> Result<Vec<ViewPreview>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        preview_views(&PathBuf::from(image_path))
+            .map_err(|e| format!("Không thể xem vùng ảnh: {e:#}"))
     })
     .await
     .map_err(|e| e.to_string())?

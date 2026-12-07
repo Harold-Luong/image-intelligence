@@ -15,7 +15,8 @@ The current implementation uses DINOv2-Small to extract image embeddings and gro
 - SHA-256 content hashing and lazy model initialization.
 - Re-clustering from in-memory embeddings without repeating neural network inference.
 - Query-to-collection image retrieval with exact cosine ranking, threshold/Top-K modes, and SHA-256 duplicate indicators.
-- Exact duplicate detection using SHA-256, with a selectable retained copy and confirmed Windows Recycle Bin cleanup.
+- Optional multi-scale retrieval with Global/Full/Upper/Lower views, independent view caches, cross-view diagnostics, and configurable scoring.
+- Duplicate detection using SHA-256 plus whole-image matching across resize, format and compression variants, with a quality-based keeper recommendation and confirmed Windows Recycle Bin cleanup.
 - Standalone CLI and CSV export for folder scan results.
 
 HNSW vector search and additional AI models are planned, not currently implemented. DINOv2 similarity alone does not establish file equality or character identity; use the separate exact-duplicate screen for cleanup.
@@ -261,19 +262,23 @@ To test:
 
 Cache statistics shown after re-clustering describe the last scan, not the number of inferences performed by the re-clustering operation. If files have been added, removed, or changed, use **Start Scan** rather than **Apply Threshold**.
 
-### 6.4. Exact Duplicates and Cleanup
+### 6.4. Duplicate Images, Quality Selection and Cleanup
 
 1. Open **Ảnh trùng lặp**, choose a folder, then click **Tìm ảnh trùng**.
-2. Review groups of files with matching SHA-256 content hashes. This scans subfolders, supports up to 500 image files, and does not load or run the AI model.
-3. Select the copy to **Giữ lại** in each group. The first file is selected initially; check its full path before continuing.
+2. Review **Trùng file (SHA-256)** groups and **Cùng ảnh · Khác phiên bản** groups. The latter find whole-image variants with different resolution, encoding or compression. This scans subfolders, supports up to 500 image files, and does not load or run the AI model.
+3. The recommended copy is selected automatically. Cards show dimensions, format and relative sharpness. The recommendation prioritizes measured sharpness at a common scale; among copies within 10% of the best sharpness, it prioritizes pixel count, then finer JPEG quantization, then sharpness and path for ties. File size is not a quality score. You can preview the images and choose a different copy to **Giữ lại**.
 4. Click **Dọn N bản trùng**. The confirmation lists the retained file and every file to move.
 5. Confirm **Chuyển N tệp vào Thùng rác**, or choose **Hủy** to leave files untouched.
 
-Cleanup rechecks file contents and paths. Changed or missing files produce an error; links and junctions are excluded. Operations retain one verified copy and use the Windows Recycle Bin, with no permanent-delete fallback. Restore moved files through Windows Recycle Bin when needed. Moving files there does not immediately free disk space.
+Cleanup rechecks each file against its own scanned SHA-256, including the retained version: visual variants need not share a hash. Every candidate is checked before any move, then rechecked immediately before its move. Changed or missing files produce an error; links and junctions are excluded. Operations retain one verified copy and use the Windows Recycle Bin, with no permanent-delete fallback. Restore moved files through Windows Recycle Bin when needed. Moving files there does not immediately free disk space. The displayed duplicate size sums the actual files selected for removal and updates when the keeper changes.
 
 Results update after each group cleanup, including partial failures. A cleanup attempt clears previous similarity/compare results to avoid showing missing files; scan again to refresh them. The persistent SQLite embedding cache is preserved. Duplicate scan results themselves stay in memory and must be scanned again after restarting the app.
 
-This feature detects identical file content, not visually similar images. Re-encoded, resized, or metadata-modified images may have different hashes even when they look the same. AI similarity groups are never automatically deleted.
+**Visual matching.** Decode each distinct file content once, apply EXIF orientation, and compare whole-image 128×128 samples with alpha preserved. Candidates must have aspect ratios within 1%, a 64-bit difference-hash distance of at most 10, normalized RGBA mean absolute error at most 0.025, and mean local structural similarity (SSIM) at least 0.97. Every 8×8 tile must pass color/alpha error checks and SSIM ≥ 0.65; at most 12 of the 256 tiles may be below 0.90. Every distinct version must match every other version in its group, so A–B and B–C alone never merge A and C. Exact hash buckets stay together. Matching is deterministic and conservative; these are initial heuristic thresholds, not probabilities or proof of identical pixels.
+
+**Quality and limits.** Relative sharpness uses Laplacian energy after resizing to 512×512 and mild smoothing to reduce compression-noise bias. JPEG quantization tables provide a compression tie-break at comparable sharpness and equal resolution; non-JPEG encodings have no JPEG quantization penalty. This cannot recover the source's editing history: JPEG saved as PNG, artificial upscaling, sharpening, noise and previous compression can mislead the recommendation. Neither the largest file nor PNG is guaranteed to be the best original. Visual matches require review in the existing confirmation dialog; small edits can be missed and heavy compression can be missed as a duplicate. Crops, changed subjects, watermark edits and semantic similarity are not intended matches. Color profiles are not normalized. Animated PNG/WebP, TIFF (potentially multi-page), undecodable files, files over 128 MB and images over 40 megapixels use exact-hash matching only with an explicit warning; decoder allocations are limited to 256 MiB. There are no new AI models, dependencies or persistent caches. AI similarity groups are never automatically deleted.
+
+**Verification.** `cargo test --lib duplicates` covers generated PNG/BMP/WebP/JPEG variants, resizing, JPEG quality preference, a larger blurred copy, changed subjects/colors/alpha/crops, EXIF orientation, non-transitive grouping, exact-only fallback and revalidation/partial failures during cleanup. These fixtures are regression tests, not an accuracy benchmark on a labeled photo collection. `desktop/scripts/smoke-duplicates.mjs` exercises the UI with a mocked Tauri bridge, using the same external Playwright/Edge setup as the retrieval smoke script.
 
 ### 6.5. Image Retrieval — Tìm ảnh tương đồng
 
@@ -306,6 +311,42 @@ The asynchronous Tauri commands `index_image_collection` and `retrieve_similar_i
 **Current limits.** The collection index is not persisted as a path table: after restarting, index the folder again; unchanged content reuses SQLite embeddings. Missing/changed candidates are skipped with warnings. Re-index after adding, modifying, moving or renaming files; unchanged renamed content reuses its cached vector. Candidate freshness uses path, size, creation time and modification time, with an additional content hash check for exact-copy claims. Changes that deliberately preserve metadata can evade the general freshness check; concurrent external file edits are not locked. Query bytes and model checksum are rechecked during search. DINOv2's existing center crop/global embedding can miss small details and respond to background, clothing or composition rather than subject identity. JPEG, PNG, WebP, BMP and TIFF discovery follows the existing scanner; decoder/model failures are reported. The model must remain available at the existing development path; packaging the model for distribution is unchanged.
 
 See [retrieval evaluation and measured results](docs/RETRIEVAL_EVALUATION.md) for reproducible tests and the remaining accuracy scenarios.
+
+### 6.6. Multi-scale Embedding and Retrieval
+
+Open **Tìm ảnh tương đồng**, index or reuse a collection, select one query, then choose **Phương pháp tìm kiếm → Multi-scale**. Standard (Global) remains the default and retains its original scoring, cache keys, exclusions and threshold/Top-K behavior. Multi-scale is exact search over the same collection, with no Global-score prefilter and no additional model.
+
+| View | Pixels passed to DINOv2-Small |
+| --- | --- |
+| Global | Unchanged legacy pipeline: resize shortest side to 256 using Catmull-Rom, then integer-centered 224×224 crop. |
+| Full Image | Entire image fitted into 224×224, preserving aspect ratio with integer rounding and centered RGB `(124,116,104)` letterbox padding. |
+| Upper Region | Full width, first `ceil(height × 0.65)` rows, then the same letterbox pipeline. |
+| Lower Region | Full width, last `ceil(height × 0.65)` rows, then the same letterbox pipeline. |
+
+Upper/Lower overlap by about 30%; they do not imply that the subject or a face is located there. Regions are at least one pixel tall. All views use the existing RGB/CHW ImageNet normalization and produce validated, finite, L2-normalized 384-dimensional CLS vectors. Crop ratio, padding color and weighting defaults are experimental.
+
+**Controls and previews.** Enable Full/Upper/Lower independently; Global remains available. **Xem các vùng ảnh mẫu** displays the actual 224×224 pre-normalization pixels generated by Rust, with source bounds, resized dimensions, crop and padding. The original remains in the query panel. Result cards show final score, Global score and the best permitted view pair. **Xem chi tiết điểm và vùng** opens the score table and side-by-side views. Previews read current files; re-index if files have changed since the search.
+
+| Strategy | Exact formula / behavior |
+| --- | --- |
+| Global Only | Original Global-to-Global cosine. Enabled additional views are still available as diagnostics. |
+| Weighted Average (multi-scale default) | Sum of same-view cosines weighted by Global/Full/Upper/Lower, initially `0.30 / 0.30 / 0.25 / 0.15`. Finite nonnegative weights are normalized over enabled, valid scores; at least one available weight must be positive. |
+| Maximum Similarity | Maximum cosine over permitted pairs. Experimental high-recall option: one shared background or local region can dominate. |
+| Balanced Multi-scale | `0.50 × Global + 0.30 × mean(available Full/Full, Upper/Upper, Lower/Lower) + 0.20 × best permitted non-Global pair`. Unavailable terms are omitted and remaining term weights renormalized. Custom view weights apply only to Weighted Average. |
+
+Cross-view permits **Full↔Upper** and **Full↔Lower**, in both query/candidate directions. It does not compare Global with regional views or Upper with Lower. It affects Maximum and Balanced ranking; Weighted and Global Only show cross-view scores as diagnostics. Equal final scores sort by full path. Thresholds apply to the final score, followed by Top-K. Scores remain in `[-1,1]`; they are not identity probabilities. Missing/invalid views are reported explicitly, never filled with zero or one. Incomplete scores carry a **degraded** flag and are not equivalent to complete-view scores.
+
+**Preparation and cache.** Press **Tìm ảnh** to generate missing views on demand, or **Chuẩn bị multi-scale cho bộ ảnh** to prepare the enabled views for the current collection without a query. Progress distinguishes cache reads, missing-view inference, scoring and sorting. The shared operation guard blocks conflicting scans, searches and cleanup. Changes to settings mark old results pending until another search.
+
+The existing SQLite database/schema is reused without destructive migration. Global entries keep the exact old key. New keys extend it with CLS type, view identifier and `rgb-letterbox-124-116-104-catmullrom-crop65ceil-v1`; the base key already includes the model SHA-256. Cache lookup is independent per view and keyed by image content. Renames reuse vectors after re-indexing. Corrupt vectors are treated as misses and rebuilt. Changing weights, threshold or Top-K does not invalidate embeddings. Enabling a previously uncomputed view may require inference.
+
+One lazy ONNX session is shared across all missing views in an operation. Images with misses are decoded once into memory; no temporary images or source edits are needed. Identical preprocessed views share inference and an in-memory vector. SQLite keeps independently addressable view rows. A bounded RAM cache holds up to 501 content hashes (500 images plus a query); it also reuses vectors across searches. Global and regional cache hits, RAM hits, new inference counts and identical-view reuse are reported separately; hits count view requests, not unique files. Search statistics cover query plus eligible candidates.
+
+Four Float32 vectors require **6,144 raw bytes/image**, versus 1,536 for Global only: up to 4,608 additional bytes/image, excluding SQLite overhead. A cold four-view image can require four sequential inference calls (three extra if Global is cached). No unbounded parallel inference or approximate index is used. Warm searches still validate files/content and model checksums; total time includes this IO. Feature time includes candidate validation and extraction; scoring/sort timings are separate. Debug builds are significantly slower. Collection paths remain in RAM and the 500-image safeguard is unchanged.
+
+**Example:** start with Weighted Average and all views, prepare the collection, then search from a portrait crop. Compare the same query using Standard and Balanced; inspect which regions drive high scores. Calibrate thresholds on labeled images rather than assuming the previous Global threshold has the same meaning for aggregate scores. Multi-scale does not guarantee character recognition or eliminate background/clothing false positives.
+
+The implementation now includes **Multi-scale Embedding, Multi-scale Retrieval, Cross-view Matching and Combined Similarity Scoring**. Multi-reference Retrieval, feedback/Rocchio, patch matching, face recognition and HNSW remain outside this release. See [evaluation instructions and measured verification](docs/RETRIEVAL_EVALUATION.md#multi-scale-evaluation) for tests, labeled metrics and outstanding dataset scenarios.
 
 ## 7. Understanding Similarity Scores
 
@@ -408,6 +449,7 @@ The default Rust suite covers ranking, cache reuse, invalid inputs, changed/miss
 ```bash
 cargo test --test retrieval_model -- --ignored --nocapture
 cargo test --release --test retrieval_model -- --ignored --nocapture
+cargo test --release --test multiscale_model -- --ignored --nocapture
 ```
 
 Both commands require `models/dinov2-small.onnx` (or a `DINO_MODEL` environment variable pointing to it). They print actual scores and cold/warm timings, and check persistent cache reuse. Synthetic fixtures do not measure character identification accuracy.
@@ -493,7 +535,7 @@ Use the application's file or directory picker. Verify that the Tauri asset prot
 - Greedy all-pairs-based clustering has quadratic worst-case comparison cost and can depend on processing order.
 - Similarity matrices are returned only for groups of at most 30 images.
 - SHA-256 cache lookup still reads image file contents on each new scan.
-- DINOv2 is the only integrated AI model at present.
+- DINOv2 is the only integrated AI model at present; multi-scale reuses its CLS output over four spatial views, not patch-token matching.
 - A portable production installer and bundled model resource resolution have not been verified. Development mode from the source checkout is the supported setup in this guide.
 - Planned: HNSW candidate search, scalable gallery/thumbnail caching, additional visual models, and benchmarking on larger libraries.
 

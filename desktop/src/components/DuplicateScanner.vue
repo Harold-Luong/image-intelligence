@@ -5,16 +5,22 @@ import { open } from '@tauri-apps/plugin-dialog';
 import AppIcon from './AppIcon.vue';
 import ImagePreview from './ImagePreview.vue';
 
-interface DuplicateFile { path: string; size: number }
-interface DuplicateGroup { hash: string; files: DuplicateFile[] }
+interface DuplicateFile {
+    path: string; size: number; content_hash: string;
+    width: number | null; height: number | null; format: string | null; sharpness: number | null;
+}
+interface DuplicateGroup {
+    hash: string; files: DuplicateFile[]; kind: 'exact' | 'visual'; minimum_similarity: number | null;
+    recommended_path: string; recommendation_reason: string;
+}
 interface DuplicateReport {
     scan_id: number; scanned: number; failed: number; elapsed_ms: number;
     groups: DuplicateGroup[]; errors: string[];
 }
-interface DuplicateProgress { processed: number; total: number }
+interface DuplicateProgress { processed: number; total: number; phase: 'reading' | 'matching' | 'complete' }
 interface RecycleFailure { path: string; message: string }
 interface RecycleOutcome { removed: string[]; failures: RecycleFailure[]; report: DuplicateReport }
-interface Confirmation { scanId: number; hash: string; keep: DuplicateFile; remove: DuplicateFile[] }
+interface Confirmation { scanId: number; hash: string; kind: DuplicateGroup['kind']; keep: DuplicateFile; remove: DuplicateFile[] }
 
 const emit = defineEmits<{ 'busy-change': [busy: boolean]; 'library-changed': [] }>();
 const directory = ref('');
@@ -23,7 +29,7 @@ const keepers = ref<Record<string, string>>({});
 const scanning = ref(false);
 const recycling = ref(false);
 const busy = computed(() => scanning.value || recycling.value);
-const progress = ref<DuplicateProgress>({ processed: 0, total: 0 });
+const progress = ref<DuplicateProgress>({ processed: 0, total: 0, phase: 'reading' });
 const error = ref('');
 const notice = ref('');
 const failures = ref<RecycleFailure[]>([]);
@@ -32,7 +38,8 @@ const previewPath = ref('');
 const confirmation = ref<Confirmation | null>(null);
 const confirmDialog = ref<HTMLDialogElement>();
 const extraFiles = computed(() => result.value?.groups.reduce((sum, group) => sum + group.files.length - 1, 0) ?? 0);
-const extraBytes = computed(() => result.value?.groups.reduce((sum, group) => sum + (group.files.length - 1) * (group.files[0]?.size ?? 0), 0) ?? 0);
+const extraBytes = computed(() => result.value?.groups.reduce((sum, group) => sum + group.files
+    .filter(file => file.path !== keepers.value[group.hash]).reduce((bytes, file) => bytes + file.size, 0), 0) ?? 0);
 watch(busy, (value) => emit('busy-change', value), { flush: 'sync' });
 
 function fileName(path: string) { return path.split(/[\\/]/).filter(Boolean).pop() || path; }
@@ -46,7 +53,7 @@ function applyReport(report: DuplicateReport) {
     result.value = report;
     keepers.value = Object.fromEntries(report.groups.map(group => [group.hash,
         group.files.some(file => file.path === keepers.value[group.hash])
-            ? keepers.value[group.hash]! : group.files[0]!.path]));
+            ? keepers.value[group.hash]! : group.recommended_path]));
 }
 async function selectFolder() {
     if (busy.value) return;
@@ -65,8 +72,9 @@ async function scan() {
     if (!directory.value || busy.value) return;
     scanning.value = true;
     result.value = null;
+    keepers.value = {};
     error.value = ''; notice.value = ''; failures.value = [];
-    progress.value = { processed: 0, total: 0 };
+    progress.value = { processed: 0, total: 0, phase: 'reading' };
     try {
         const onProgress = new Channel<DuplicateProgress>();
         onProgress.onmessage = message => { progress.value = message; };
@@ -82,7 +90,7 @@ async function requestCleanup(group: DuplicateGroup) {
     const keep = group.files.find(file => file.path === keepers.value[group.hash]);
     if (!keep || group.files.length < 2) return;
     confirmation.value = {
-        scanId: result.value.scan_id, hash: group.hash, keep: { ...keep },
+        scanId: result.value.scan_id, hash: group.hash, kind: group.kind, keep: { ...keep },
         remove: group.files.filter(file => file.path !== keep.path).map(file => ({ ...file })),
     };
     await nextTick();
@@ -125,7 +133,7 @@ async function confirmCleanup() {
     <section class="page duplicate-page" aria-labelledby="duplicate-heading">
         <div class="page-heading">
             <div><h1 id="duplicate-heading">Ảnh trùng lặp</h1>
-                <p>Giữ một bản bạn chọn, chuyển các bản trùng chính xác vào Thùng rác.</p></div>
+                <p>Tìm các phiên bản của cùng một ảnh, ưu tiên giữ bản nét và có độ phân giải cao.</p></div>
             <span class="page-number">03 / ẢNH TRÙNG</span>
         </div>
         <div class="panel duplicate-source">
@@ -139,7 +147,7 @@ async function confirmCleanup() {
                     {{ scanning ? 'Đang kiểm tra…' : result ? 'Quét lại ảnh trùng' : 'Tìm ảnh trùng' }}</button>
             </div>
         </div>
-        <p class="duplicate-explanation">Chỉ nhóm các tệp có nội dung giống hệt nhau bằng SHA-256. Ảnh đã nén lại, đổi kích thước hoặc chỉ giống về hình ảnh có thể không nằm trong cùng nhóm.</p>
+        <p class="duplicate-explanation">Tìm cả bản sao trùng file và cùng ảnh khác độ phân giải, định dạng hoặc mức nén. Các phiên bản được đối chiếu bố cục, màu sắc và chi tiết trên toàn ảnh; cùng nhân vật hoặc cùng nền chưa đủ để ghép nhóm.</p>
         <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
         <p v-if="notice" class="notice-banner" role="status">{{ notice }}</p>
         <p v-if="requiresRescan && result" class="pending-banner" role="status">Kết quả có thể đã thay đổi. Hãy quét lại ảnh trùng trước khi tiếp tục dọn.</p>
@@ -148,7 +156,7 @@ async function confirmCleanup() {
             <p v-for="failure in failures" :key="failure.path"><strong>{{ failure.path }}</strong><br />{{ failure.message }}</p>
         </div>
         <div v-if="scanning" class="panel progress-panel" role="status" aria-live="polite">
-            <div class="card-heading"><strong><span class="spinner"></span> Đang kiểm tra nội dung tệp</strong><span>{{ progress.processed }} / {{ progress.total }} ảnh</span></div>
+            <div class="card-heading"><strong><span class="spinner"></span> {{ progress.phase === 'matching' ? 'Đang đối chiếu các phiên bản ảnh' : 'Đang đọc ảnh và đo độ nét' }}</strong><span>{{ progress.processed }} / {{ progress.total }} {{ progress.phase === 'matching' ? 'nội dung ảnh' : 'ảnh' }}</span></div>
             <progress v-if="progress.total" :value="progress.processed" :max="progress.total" aria-label="Tiến độ tìm ảnh trùng" />
             <progress v-else aria-label="Đang tìm ảnh" />
         </div>
@@ -169,15 +177,20 @@ async function confirmCleanup() {
                 <AppIcon name="check" :size="32" /><h2>{{ result.scanned ? 'Không còn nhóm ảnh trùng trong kết quả' : 'Chưa có ảnh nào được kiểm tra' }}</h2>
                 <p>{{ result.scanned ? 'Bạn có thể quét lại sau khi thêm hoặc thay đổi ảnh.' : 'Hãy chọn thư mục có ảnh JPG, PNG, WebP, BMP hoặc TIFF và kiểm tra các cảnh báo nếu có.' }}</p>
             </section>
-            <p v-else class="duplicate-explanation">Mặc định giữ bản đầu tiên trong mỗi nhóm. Chọn lại bản muốn giữ dựa trên đường dẫn trước khi dọn.</p>
+            <p v-else class="duplicate-explanation">Đã chọn sẵn bản đề xuất giữ lại theo độ nét và độ phân giải. Chất lượng là ước lượng; ảnh phóng lớn hoặc làm nét nhân tạo có thể ảnh hưởng kết quả. Bạn có thể xem ảnh và đổi lựa chọn trước khi dọn.</p>
             <article v-for="(group, index) in result.groups" :key="group.hash" class="panel duplicate-group" :aria-label="`Nhóm trùng ${index + 1}`">
                 <div class="group-heading"><div class="group-title"><AppIcon name="copy" :size="18" /><h2>Nhóm trùng {{ index + 1 }}</h2><span class="badge">{{ group.files.length }} bản</span></div>
-                    <span class="badge success" :title="`SHA-256: ${group.hash}`"><AppIcon name="check" :size="14" /> Cùng nội dung tệp</span></div>
+                    <span :class="['badge', { success: group.kind === 'exact' }]" :title="group.kind === 'exact' ? `SHA-256: ${group.hash}` : 'Các phiên bản có nội dung hình ảnh rất gần nhau; cần xem lại trước khi dọn.'"><AppIcon name="check" :size="14" /> {{ group.kind === 'exact' ? 'Trùng file (SHA-256)' : 'Cùng ảnh · Khác phiên bản' }}</span></div>
+                <p class="duplicate-explanation">{{ group.recommendation_reason }}<template v-if="group.minimum_similarity !== null"> Điểm cấu trúc thấp nhất khi quét: {{ group.minimum_similarity.toFixed(4) }}.</template></p>
                 <fieldset :disabled="busy || requiresRescan" class="duplicate-files"><legend class="sr-only">Chọn một bản giữ lại trong nhóm {{ index + 1 }}</legend>
                     <div v-for="file in group.files" :key="file.path" :class="['duplicate-file', { keeper: keepers[group.hash] === file.path }]">
                         <input :id="`keep-${index}-${group.files.indexOf(file)}`" v-model="keepers[group.hash]" type="radio" :name="`keeper-${group.hash}`" :value="file.path" :aria-label="`Giữ lại ${file.path}`" />
                         <button class="duplicate-thumb" :aria-label="`Xem ảnh ${fileName(file.path)}`" @click="previewPath = file.path"><img :src="convertFileSrc(file.path)" :alt="fileName(file.path)" loading="lazy" /></button>
-                        <label :for="`keep-${index}-${group.files.indexOf(file)}`" class="duplicate-file-info"><strong>{{ fileName(file.path) }}</strong><span>{{ file.path }}</span></label>
+                        <label :for="`keep-${index}-${group.files.indexOf(file)}`" class="duplicate-file-info"><strong>{{ fileName(file.path) }}</strong><span>{{ file.path }}</span>
+                            <span v-if="file.width && file.height">{{ file.width }} × {{ file.height }} · {{ file.format }} · Độ nét tương đối: {{ file.sharpness?.toFixed(2) }}</span>
+                            <span v-else>Không có thông số chất lượng · Chỉ kiểm tra trùng file</span>
+                            <span v-if="group.recommended_path === file.path">{{ group.kind === 'exact' ? 'Bản giữ mặc định · Chất lượng các bản như nhau' : 'Đề xuất giữ · Chất lượng ước lượng tốt nhất nhóm' }}</span>
+                        </label>
                         <div class="duplicate-file-status"><span>{{ formatBytes(file.size) }}</span><strong>{{ keepers[group.hash] === file.path ? 'Giữ lại' : 'Bản trùng' }}</strong></div>
                     </div>
                 </fieldset>
@@ -191,6 +204,7 @@ async function confirmCleanup() {
             <template v-if="confirmation">
                 <p class="eyebrow">XÁC NHẬN DỌN BẢN TRÙNG</p><h2 id="cleanup-title">Chuyển {{ confirmation.remove.length }} tệp vào Thùng rác?</h2>
                 <p>Ứng dụng sẽ kiểm tra lại nội dung các tệp trước khi chuyển. Nếu có tệp thay đổi, thao tác sẽ dừng hoặc báo lỗi.</p>
+                <p v-if="confirmation.kind === 'visual'" class="field-note">Nhóm này gồm các phiên bản khác nhau của cùng ảnh, không phải các file giống hệt. Hãy kiểm tra chi tiết và bản giữ lại trước khi xác nhận.</p>
                 <div class="cleanup-keep"><strong><AppIcon name="shield" :size="16" /> Bản được giữ lại</strong><span>{{ confirmation.keep.path }}</span></div>
                 <h3>Sẽ chuyển vào Thùng rác</h3>
                 <ul class="cleanup-file-list"><li v-for="file in confirmation.remove" :key="file.path"><span>{{ file.path }}</span><small>{{ formatBytes(file.size) }}</small></li></ul>
@@ -201,3 +215,7 @@ async function confirmCleanup() {
         </dialog>
     </section>
 </template>
+
+<style scoped>
+.duplicate-group > .duplicate-explanation { margin: 16px 18px 4px; }
+</style>

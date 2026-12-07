@@ -27,14 +27,24 @@ try {
                     return { total: 3, processed: 3, failed: 0, elapsed_ms: 1, threshold: args.threshold,
                         groups: [], errors: [], cache_hits: 3, inferred: 0 };
                 }
-                if (cmd === 'retrieve_similar_images') {
+                const cache = { global_cache_hits: 3, multiscale_cache_hits: 9, memory_hits: 8, new_global_embeddings: 0, new_multiscale_embeddings: 0, identical_views_reused: 0 };
+                if (cmd === 'prepare_multiscale_collection') return { processed: 3, failed: 0, elapsed_ms: 50, cache, warnings: [] };
+                if (cmd === 'image_view_previews') return ['global','full_image','upper_region','lower_region'].map(view => ({ view,
+                    png: Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/b8AAAAASUVORK5CYII='), c => c.charCodeAt(0)),
+                    geometry: { source_region: [0,0,320,240], resized_size: [224,168], resized_crop: null, padding: [0,28,0,28] } }));
+                if (cmd === 'retrieve_similar_images' || cmd === 'retrieve_multiscale_images') {
                     if (window.mock.slow) await new Promise(resolve => setTimeout(resolve, 500));
                     if (window.mock.fail) throw new Error('Ảnh mẫu không còn tồn tại');
                     const hits = window.mock.empty ? [] : [
                         { rank: 1, image_path: 'C:/fixture/collection/copy.png', file_name: 'copy.png', similarity: 1, is_exact_duplicate: true },
                         { rank: 2, image_path: 'C:/fixture/collection/other.png', file_name: 'other.png', similarity: .85, is_exact_duplicate: false },
                     ];
-                    return { query_image: args.queryImage, query_width: 320, query_height: 240,
+                    const multiscale = cmd === 'retrieve_multiscale_images' ? { search_mode: 'multi_scale', configuration: args.config, cache, feature_extraction_ms: 10, similarity_ms: 2, sort_ms: 0 } : undefined;
+                    if (multiscale) for (const hit of hits) hit.multiscale = { global_similarity: .6, full_image_similarity: .7, upper_region_similarity: .8, lower_region_similarity: .5,
+                        best_cross_view_similarity: .95, best_match: { query_view: 'full_image', candidate_view: 'upper_region', similarity: .95 }, final_similarity: hit.similarity,
+                        comparisons: [{ query_view: 'global', candidate_view: 'global', similarity: .6 }, { query_view: 'full_image', candidate_view: 'upper_region', similarity: .95 }],
+                        available_views: ['global','full_image','upper_region','lower_region'], missing_query_views: [], missing_candidate_views: [], applied_weights: [.3,.3,.25,.15], degraded: false };
+                    return { multiscale, query_image: args.queryImage, query_width: 320, query_height: 240,
                         directory: info.directory, total_indexed: 3, total_candidates: 2, total_matches: hits.length,
                         returned_results: hits.length, threshold: args.options.threshold, limit: args.options.limit,
                         query_cache_hit: true, elapsed_ms: 12, results: hits, warnings: ['missing.png: file missing; re-index.'] };
@@ -105,8 +115,48 @@ try {
     await view.getByRole('button', { name: 'Lập chỉ mục lại', exact: true }).click();
     await page.getByRole('button', { name: 'Quét thư mục', exact: true }).click();
     assert.equal(await scanner.getByRole('button', { name: 'Nhóm lại ảnh', exact: true }).count(), 0);
+    await page.getByRole('button', { name: 'Tìm ảnh tương đồng', exact: true }).click();
+    await page.evaluate(() => { window.mock.empty = false; window.mock.slow = false; });
+    await view.getByLabel('Phương pháp tìm kiếm').selectOption('multi_scale');
+    await view.getByRole('button', { name: 'Xem các vùng ảnh mẫu', exact: true }).click();
+    await view.locator('.retrieval-query .view-preview-grid img').first().waitFor();
+    assert.equal(await view.locator('.retrieval-query .view-preview-grid img').count(), 4);
+    await view.getByRole('button', { name: 'Chuẩn bị multi-scale cho bộ ảnh', exact: true }).click();
+    await view.getByText(/Đã chuẩn bị 3 ảnh/).waitFor();
+    for (const strategy of ['global_only','weighted_average','maximum_similarity','balanced']) {
+        await view.getByLabel('Cách tính điểm').selectOption(strategy);
+        await search.click();
+        await view.locator('.thumbnail-card').first().waitFor();
+        const config = await page.evaluate(() => window.mock.calls.filter(c => c.cmd === 'retrieve_multiscale_images').at(-1).args.config);
+        assert.equal(config.strategy, strategy);
+    }
+    await view.getByRole('button', { name: 'Xem chi tiết điểm và vùng', exact: true }).first().click();
+    await view.locator('.score-detail .view-comparison img').first().waitFor();
+    assert.equal(await view.locator('.score-detail .view-comparison img').count(), 2);
+    assert.equal(await view.locator('.score-detail tbody tr').count(), 2);
+    await view.getByLabel('Cross-view (Toàn ảnh ↔ Trên/Dưới)', { exact: true }).uncheck();
+    await view.locator('.pending-banner').first().waitFor();
+    await view.getByLabel('Cách tính điểm').selectOption('weighted_average');
+    await view.locator('.weight-controls summary').click();
+    for (const input of await view.locator('.weight-controls input').all()) await input.fill('0');
+    assert.equal(await search.isDisabled(), true);
+    await view.getByRole('button', { name: 'Đặt lại mặc định multi-scale', exact: true }).click();
+    assert.equal(await search.isDisabled(), false);
+    await view.getByLabel('Vùng dưới 65%', { exact: true }).first().uncheck();
+    await search.click();
+    await view.locator('.thumbnail-card').first().waitFor();
+    assert.equal(await page.evaluate(() => window.mock.calls.filter(c => c.cmd === 'retrieve_multiscale_images').at(-1).args.config.lower_region), false);
+    for (const width of [1280,640]) {
+        await page.setViewportSize({ width, height: 820 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    }
+    await page.screenshot({ path: '../output/multiscale-ui.png', fullPage: true });
+    await view.getByLabel('Phương pháp tìm kiếm').selectOption('standard');
+    await search.click();
+    await view.locator('.thumbnail-card').first().waitFor();
+    assert.equal(await view.getByRole('button', { name: 'Xem chi tiết điểm và vùng', exact: true }).count(), 0);
     assert.deepEqual(errors, []);
-    console.log('PASS: defaults, 3 modes, custom validation, exclusions, busy guard, preview, next query, errors, empty results, responsive layout, shared collection invalidation; no browser errors.');
+    console.log('PASS: Standard regression checks; multi-scale modes, view previews, preparation, four scorers, detailed pairs, weights/reset, pending settings, enabled views, responsive layout and return to Standard; no browser errors.');
 } finally {
     await browser.close();
 }

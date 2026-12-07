@@ -1,4 +1,4 @@
-//! Exact, content-based duplicates. No model inference and no permanent deletion.
+//! Exact copies and conservative whole-image variants. No AI inference or permanent deletion.
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -7,20 +7,41 @@ use std::{
     fs::{self, File, Metadata, OpenOptions},
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Instant,
 };
 use walkdir::WalkDir;
+mod visual;
+use visual::VisualSignature;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct DuplicateFile {
     pub path: String,
     pub size: u64,
+    pub content_hash: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub format: Option<String>,
+    pub sharpness: Option<f64>,
+    pub jpeg_quantization: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DuplicateKind {
+    Exact,
+    Visual,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct DuplicateGroup {
+    /// Stable group identifier, not a shared content hash for visual groups.
     pub hash: String,
     pub files: Vec<DuplicateFile>,
+    pub kind: DuplicateKind,
+    pub minimum_similarity: Option<f64>,
+    pub recommended_path: String,
+    pub recommendation_reason: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -37,6 +58,7 @@ pub struct DuplicateReport {
 pub struct DuplicateProgress {
     pub processed: usize,
     pub total: usize,
+    pub phase: &'static str,
 }
 
 #[derive(Debug, Serialize)]
@@ -180,23 +202,65 @@ pub fn scan_duplicates(
     progress(DuplicateProgress {
         processed: 0,
         total,
+        phase: "reading",
     });
     let mut groups: BTreeMap<String, Vec<DuplicateFile>> = BTreeMap::new();
+    let mut visuals: BTreeMap<String, Option<Arc<VisualSignature>>> = BTreeMap::new();
     let mut scanned = 0;
     let mut failed = 0;
     for (index, path) in paths.iter().enumerate() {
-        let read = (|| -> Result<(String, u64)> {
+        let read = (|| -> Result<DuplicateFile> {
             let mut file = open_checked(path, &root, true)?;
             let hash = file_hash(&mut file)?;
-            Ok((hash, file.metadata()?.len()))
+            let size = file.metadata()?.len();
+            if !visuals.contains_key(&hash) {
+                let signature = (|| -> Result<VisualSignature> {
+                    ensure!(
+                        size <= 128 * 1024 * 1024,
+                        "Tệp trên 128 MB chỉ được kiểm tra trùng file"
+                    );
+                    file.seek(SeekFrom::Start(0))?;
+                    let mut bytes = Vec::new();
+                    (&mut file)
+                        .take(128 * 1024 * 1024 + 1)
+                        .read_to_end(&mut bytes)?;
+                    ensure!(
+                        format!("{:x}", Sha256::digest(&bytes)) == hash,
+                        "Tệp thay đổi trong lúc đọc ảnh"
+                    );
+                    VisualSignature::from_bytes(&bytes)
+                })();
+                let signature = match signature {
+                    Ok(signature) => Some(Arc::new(signature)),
+                    Err(error) => {
+                        errors.push(format!(
+                            "{}: {error}. Chỉ xét SHA-256 cho tệp này.",
+                            path.display()
+                        ));
+                        None
+                    }
+                };
+                visuals.insert(hash.clone(), signature);
+            }
+            let signature = visuals[&hash].as_deref();
+            Ok(DuplicateFile {
+                path: path.to_string_lossy().into_owned(),
+                size,
+                content_hash: hash.clone(),
+                width: signature.map(|s| s.width),
+                height: signature.map(|s| s.height),
+                format: signature.map(|s| s.format.clone()),
+                sharpness: signature.map(|s| s.sharpness),
+                jpeg_quantization: signature.and_then(|s| s.jpeg_quantization),
+            })
         })();
         match read {
-            Ok((hash, size)) => {
+            Ok(file) => {
                 scanned += 1;
-                groups.entry(hash).or_default().push(DuplicateFile {
-                    path: path.to_string_lossy().into_owned(),
-                    size,
-                });
+                groups
+                    .entry(file.content_hash.clone())
+                    .or_default()
+                    .push(file);
             }
             Err(error) => {
                 failed += 1;
@@ -206,18 +270,70 @@ pub fn scan_duplicates(
         progress(DuplicateProgress {
             processed: index + 1,
             total,
+            phase: "reading",
         });
     }
-    let mut groups: Vec<_> = groups
+    // Group exact buckets first, then require every distinct version to match
+    // every version already in its group. No transitive A~B~C chain merging.
+    let mut combined: Vec<(DuplicateGroup, Vec<Arc<VisualSignature>>)> = Vec::new();
+    let bucket_count = groups.len();
+    for (index, (hash, files)) in groups.into_iter().enumerate() {
+        progress(DuplicateProgress {
+            processed: index,
+            total: bucket_count,
+            phase: "matching",
+        });
+        let signature = visuals[&hash].as_ref();
+        let matched = signature.and_then(|signature| {
+            combined.iter().enumerate().find_map(|(i, (_, members))| {
+                if members.is_empty() {
+                    return None;
+                }
+                let mut minimum = 1.0_f64;
+                for member in members {
+                    minimum = minimum.min(signature.similarity(member)?);
+                }
+                Some((i, minimum))
+            })
+        });
+        if let Some((i, minimum)) = matched {
+            let (group, members) = &mut combined[i];
+            group.files.extend(files);
+            group.kind = DuplicateKind::Visual;
+            group.minimum_similarity = Some(group.minimum_similarity.unwrap_or(1.).min(minimum));
+            members.push(Arc::clone(signature.unwrap()));
+        } else {
+            combined.push((
+                DuplicateGroup {
+                    hash,
+                    files,
+                    kind: DuplicateKind::Exact,
+                    minimum_similarity: None,
+                    recommended_path: String::new(),
+                    recommendation_reason: String::new(),
+                },
+                signature.map(|s| vec![Arc::clone(s)]).unwrap_or_default(),
+            ));
+        }
+    }
+    let mut groups: Vec<_> = combined
         .into_iter()
-        .filter(|(_, files)| files.len() > 1)
-        .map(|(hash, files)| DuplicateGroup { hash, files })
+        .map(|(group, _)| group)
+        .filter(|g| g.files.len() > 1)
         .collect();
+    for group in &mut groups {
+        recommend_keeper(group);
+    }
     groups.sort_by(|a, b| {
         b.files
             .len()
             .cmp(&a.files.len())
             .then(a.files[0].path.cmp(&b.files[0].path))
+    });
+    progress(DuplicateProgress {
+        processed: total,
+        total,
+        phase: "complete",
     });
     Ok(DuplicateSnapshot {
         root,
@@ -230,6 +346,49 @@ pub fn scan_duplicates(
             errors,
         },
     })
+}
+
+fn recommend_keeper(group: &mut DuplicateGroup) {
+    let best_sharpness = group
+        .files
+        .iter()
+        .filter_map(|f| f.sharpness)
+        .fold(0.0_f64, f64::max);
+    group.files.sort_by(|a, b| {
+        // Prefer the clearly sharper version. Among versions within 10% of
+        // the best measured sharpness, retain the larger pixel dimensions.
+        let sharp = |f: &DuplicateFile| f.sharpness.unwrap_or(0.);
+        let comparable = |f: &DuplicateFile| sharp(f) >= best_sharpness * 0.90;
+        let pixels =
+            |f: &DuplicateFile| u64::from(f.width.unwrap_or(0)) * u64::from(f.height.unwrap_or(0));
+        comparable(b)
+            .cmp(&comparable(a))
+            .then_with(|| {
+                if comparable(a) && comparable(b) {
+                    pixels(b).cmp(&pixels(a))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| {
+                if comparable(a) && comparable(b) {
+                    a.jpeg_quantization
+                        .unwrap_or(0.)
+                        .total_cmp(&b.jpeg_quantization.unwrap_or(0.))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .then_with(|| sharp(b).total_cmp(&sharp(a)))
+            .then_with(|| pixels(b).cmp(&pixels(a)))
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    group.recommended_path = group.files[0].path.clone();
+    group.recommendation_reason = if group.kind == DuplicateKind::Exact {
+        "Các bản có nội dung tệp và chất lượng giống hệt nhau; chọn theo đường dẫn.".into()
+    } else {
+        "Ưu tiên độ nét đo ở cùng kích thước; trong các bản đạt ít nhất 90% độ nét tốt nhất, ưu tiên độ phân giải cao hơn, rồi ít mất dữ liệu do nén JPEG hơn. Đây là ước lượng chất lượng.".into()
+    };
 }
 
 impl DuplicateSnapshot {
@@ -249,14 +408,15 @@ impl DuplicateSnapshot {
             .context("Nhóm ảnh không còn tồn tại. Hãy quét lại.")?
             .clone();
         ensure!(group.files.len() >= 2, "Nhóm phải còn ít nhất hai bản sao.");
-        ensure!(
-            group.files.iter().any(|file| file.path == keep_path),
-            "Ảnh giữ lại không thuộc nhóm đã quét."
-        );
+        let keep_entry = group
+            .files
+            .iter()
+            .find(|file| file.path == keep_path)
+            .context("Ảnh giữ lại không thuộc nhóm đã quét.")?;
         let keep = Path::new(keep_path);
         let mut keeper = open_checked(keep, &self.root, true)?;
         ensure!(
-            file_hash(&mut keeper)? == hash,
+            file_hash(&mut keeper)? == keep_entry.content_hash,
             "Ảnh giữ lại đã thay đổi. Không chuyển tệp nào; hãy quét lại."
         );
 
@@ -264,7 +424,7 @@ impl DuplicateSnapshot {
         for entry in group.files.iter().filter(|entry| entry.path != keep_path) {
             let mut candidate = open_checked(Path::new(&entry.path), &self.root, false)?;
             ensure!(
-                file_hash(&mut candidate)? == hash,
+                file_hash(&mut candidate)? == entry.content_hash,
                 "Ảnh đã thay đổi: {}. Không chuyển tệp nào; hãy quét lại.",
                 entry.path
             );
@@ -277,12 +437,12 @@ impl DuplicateSnapshot {
             let moved = (|| -> Result<()> {
                 verify_path(keep, &self.root)?;
                 ensure!(
-                    file_hash(&mut keeper)? == hash,
+                    file_hash(&mut keeper)? == keep_entry.content_hash,
                     "Ảnh giữ lại đã thay đổi; dừng dọn bản trùng."
                 );
                 let mut candidate = open_checked(path, &self.root, false)?;
                 ensure!(
-                    file_hash(&mut candidate)? == hash,
+                    file_hash(&mut candidate)? == entry.content_hash,
                     "Ảnh đã thay đổi; hãy quét lại."
                 );
                 recycle(path)?;
@@ -314,6 +474,17 @@ impl DuplicateSnapshot {
                 .retain(|file| !removed_paths.contains(&file.path));
         }
         self.report.groups.retain(|group| group.files.len() > 1);
+        for group in &mut self.report.groups {
+            if group
+                .files
+                .iter()
+                .all(|f| f.content_hash == group.files[0].content_hash)
+            {
+                group.kind = DuplicateKind::Exact;
+                group.minimum_similarity = None;
+            }
+            recommend_keeper(group);
+        }
         Ok(RecycleOutcome {
             removed,
             failures,

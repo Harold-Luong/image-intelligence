@@ -77,6 +77,19 @@ impl EmbeddingCache {
     }
 
     pub fn get(&self, image_hash: &str) -> Result<Option<Vec<f32>>> {
+        self.get_key(image_hash, &self.model_key)
+    }
+
+    // Additive key namespace: no schema migration or invalidation of legacy rows.
+    pub fn get_view(
+        &self,
+        image_hash: &str,
+        view: crate::multiscale::ImageView,
+    ) -> Result<Option<Vec<f32>>> {
+        self.get_key(image_hash, &view.cache_key(&self.model_key))
+    }
+
+    fn get_key(&self, image_hash: &str, model_key: &str) -> Result<Option<Vec<f32>>> {
         let bytes: Option<Vec<u8>> = self
             .connection
             .query_row(
@@ -87,7 +100,7 @@ impl EmbeddingCache {
                   AND model_key = ?2
                   AND dimensions = ?3
                 ",
-                params![image_hash, &self.model_key, DIMENSIONS as i64],
+                params![image_hash, model_key, DIMENSIONS as i64],
                 |row| row.get(0),
             )
             .optional()?;
@@ -113,6 +126,19 @@ impl EmbeddingCache {
     }
 
     pub fn put(&self, image_hash: &str, embedding: &[f32]) -> Result<()> {
+        self.put_key(image_hash, &self.model_key, embedding)
+    }
+
+    pub fn put_view(
+        &self,
+        image_hash: &str,
+        view: crate::multiscale::ImageView,
+        embedding: &[f32],
+    ) -> Result<()> {
+        self.put_key(image_hash, &view.cache_key(&self.model_key), embedding)
+    }
+
+    fn put_key(&self, image_hash: &str, model_key: &str, embedding: &[f32]) -> Result<()> {
         ensure!(valid_embedding(embedding), "Invalid embedding");
 
         let bytes: Vec<u8> = embedding
@@ -130,7 +156,7 @@ impl EmbeddingCache {
             )
             VALUES (?1, ?2, ?3, ?4)
             ",
-            params![image_hash, &self.model_key, DIMENSIONS as i64, bytes],
+            params![image_hash, model_key, DIMENSIONS as i64, bytes],
         )?;
 
         Ok(())

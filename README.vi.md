@@ -4,6 +4,8 @@ Nền tảng phân tích và tổ chức hình ảnh bằng AI chạy cục bộ
 
 Phiên bản hiện tại sử dụng DINOv2-Small để trích xuất vector đặc trưng (embedding) và gom nhóm các hình ảnh tương đồng ngay trên máy tính. Quá trình phân tích ảnh không cần đến dịch vụ AI trên đám mây.
 
+Đã bổ sung YuNet qua CLI phục vụ phát triển tính năng phát hiện khuôn mặt cơ bản: xác định vị trí khuôn mặt và 5 điểm mốc. Nhận dạng danh tính người/nhân vật bằng cách kết hợp SFace là bước tiếp theo, chưa được triển khai.
+
 ## Tính năng
 
 - Suy luận bằng DINOv2-Small ONNX, tạo vector embedding 384 chiều đã được chuẩn hóa.
@@ -18,8 +20,9 @@ Phiên bản hiện tại sử dụng DINOv2-Small để trích xuất vector đ
 - Tùy chọn tìm kiếm đa vùng (Multi-scale Retrieval) với các vùng Global/Full/Upper/Lower, bộ nhớ đệm độc lập cho từng vùng, thông tin chẩn đoán so sánh chéo vùng và cách tính điểm có thể cấu hình.
 - Phát hiện ảnh trùng lặp bằng SHA-256 kết hợp so khớp toàn ảnh giữa các phiên bản khác nhau về kích thước, định dạng và mức nén; đề xuất ảnh nên giữ dựa trên chất lượng và dọn dẹp qua Thùng rác Windows sau khi xác nhận.
 - CLI độc lập và xuất kết quả quét thư mục ra CSV.
+- CLI YuNet hỗ trợ kiểm tra mô hình, phát hiện khuôn mặt ở một hoặc nhiều kích thước và lưu ảnh đánh dấu.
 
-Tìm kiếm vector HNSW và các mô hình AI bổ sung nằm trong kế hoạch phát triển, chưa được triển khai. Chỉ dựa vào độ tương đồng DINOv2 không thể khẳng định hai tệp giống hệt nhau hoặc hai ảnh chứa cùng một nhân vật; hãy sử dụng màn hình phát hiện ảnh trùng lặp riêng để dọn dẹp.
+Tìm kiếm vector HNSW và nhận dạng danh tính bằng SFace nằm trong kế hoạch phát triển, chưa được triển khai. Chỉ dựa vào độ tương đồng DINOv2 không thể khẳng định hai tệp giống hệt nhau hoặc hai ảnh chứa cùng một nhân vật; hãy sử dụng màn hình phát hiện ảnh trùng lặp riêng để dọn dẹp.
 
 ## 1. Công nghệ sử dụng
 
@@ -27,7 +30,7 @@ Tìm kiếm vector HNSW và các mô hình AI bổ sung nằm trong kế hoạch
 | --- | --- |
 | Bộ xử lý lõi | Rust (edition 2024) |
 | Suy luận mô hình | ONNX Runtime thông qua `ort` 2.0.0-rc.10 |
-| Mô hình AI | DINOv2-Small |
+| Mô hình AI | DINOv2-Small (tìm ảnh tương đồng), YuNet (CLI phát hiện khuôn mặt) |
 | Tiền xử lý ảnh | Crate `image` của Rust |
 | Bộ nhớ đệm lưu lâu dài | SQLite thông qua `rusqlite` |
 | Băm nội dung | SHA-256 |
@@ -182,6 +185,32 @@ output/similarity.csv
 ```
 
 CLI quét ảnh là một điểm khởi chạy riêng; không nên mặc định rằng nó sử dụng bộ nhớ đệm SQLite hoặc snapshot trong RAM của giao diện Desktop, trừ khi mã nguồn đã được tái cấu trúc để dùng chung các thành phần này.
+
+### 5.5. Phát hiện khuôn mặt bằng YuNet (CLI phát triển)
+
+Chạy từ thư mục gốc repository, với mô hình tại `models/face_detection_yunet_2026may.onnx`. Đây là đường dẫn cố định hiện tại trong `src/face_engine/yunet.rs`; CLI chưa có tham số đổi đường dẫn mô hình. Các lệnh này dùng YuNet độc lập với DINOv2.
+
+```bash
+cargo run --release --bin face_cli -- inspect
+cargo run --release --bin face_cli -- detect "path/to/image.jpg" 0.7 640 "faces-single.png"
+cargo run --release --bin face_cli -- detect-multiscale "path/to/image.jpg" 0.5 1280 "faces-multiscale.png"
+```
+
+Cú pháp: `face_cli detect|detect-multiscale <image> [threshold] [max_side] [output]`. Các tham số theo vị trí; muốn đặt tham số phía sau phải truyền đủ tham số phía trước.
+
+| Lệnh | Ngưỡng mặc định | Cạnh dài tối đa mặc định | Hành vi |
+| --- | ---: | ---: | --- |
+| `inspect` | — | — | Chạy tensor toàn số 0 `[1, 3, 320, 320]`, in kích thước/số phần tử đầu ra; không phát hiện trên ảnh thật |
+| `detect` | 0.7 | 640 | Phát hiện tại một kích thước ảnh đã resize |
+| `detect-multiscale` | 0.5 | 1280 | Chạy các mức 320/640/1280 không vượt `max_side`, thêm `max_side`, rồi gộp và loại khung trùng |
+
+`threshold` phải hữu hạn trong `[0, 1]`; `max_side` trong `[32, 4096]`. Không phóng to ảnh nhỏ; chế độ nhiều kích thước bỏ các mức có cùng kích thước hiệu dụng. Hai lệnh phát hiện mặc định lưu `face-detected.png`, từ chối nếu đường dẫn đầu ra đã tồn tại. Thư mục chứa ảnh đầu ra phải có sẵn.
+
+CLI in thời gian, số khuôn mặt, confidence, bounding box `[x, y, width, height]` và 5 điểm mốc theo pixel ảnh gốc. Ảnh kết quả có khung xanh lá và điểm mốc đỏ; vẫn lưu ảnh khi không tìm thấy khuôn mặt. Confidence là điểm phát hiện, không phải độ giống danh tính; `Face #1` chỉ là số thứ tự trong lượt chạy.
+
+YuNet chưa được tích hợp vào Desktop, cache embedding khuôn mặt hay kho danh tính. Luồng dự kiến là **YuNet phát hiện → căn chỉnh khuôn mặt từ điểm mốc → SFace tạo embedding → so khớp với mẫu đã gán danh tính**. Các bước sau YuNet, ngưỡng so khớp và đánh giá độ chính xác còn cần phát triển. Multi-scale YuNet thay đổi kích thước đầu vào; multi-scale DINOv2 so sánh các vùng ảnh.
+
+Xem [luồng dự án và kế hoạch SFace](docs/PROJECT_FLOW.vi.md#81-phát-hiện-khuôn-mặt-bằng-yunet--cli) để biết chi tiết.
 
 ## 6. Chạy ứng dụng Desktop
 
@@ -345,7 +374,7 @@ Bốn vector Float32 cần **6,144 byte dữ liệu thô/ảnh**, so với 1,536
 
 **Ví dụ:** bắt đầu với Weighted Average và tất cả view, chuẩn bị bộ sưu tập, sau đó tìm kiếm bằng một ảnh chân dung đã cắt. So sánh cùng ảnh mẫu bằng Standard và Balanced; kiểm tra những vùng nào tạo ra điểm cao. Hiệu chỉnh ngưỡng trên các ảnh đã gán nhãn thay vì giả định ngưỡng Global trước đây có cùng ý nghĩa với điểm tổng hợp. Multi-scale không đảm bảo nhận dạng nhân vật hoặc loại bỏ các kết quả dương tính giả do bối cảnh/trang phục.
 
-Phiên bản hiện tại đã bao gồm **Multi-scale Embedding, Multi-scale Retrieval, Cross-view Matching và Combined Similarity Scoring** (trích xuất đặc trưng đa vùng, tìm kiếm đa vùng, so khớp chéo vùng và tính điểm tương đồng kết hợp). Multi-reference Retrieval, feedback/Rocchio, patch matching, nhận diện khuôn mặt và HNSW vẫn nằm ngoài phạm vi bản phát hành này. Xem [hướng dẫn đánh giá và kết quả kiểm chứng thực tế](docs/RETRIEVAL_EVALUATION.md#multi-scale-evaluation) để biết các bài kiểm thử, chỉ số trên dữ liệu đã gán nhãn và các tình huống dữ liệu còn cần đánh giá.
+Phiên bản hiện tại đã bao gồm **Multi-scale Embedding, Multi-scale Retrieval, Cross-view Matching, Combined Similarity Scoring và Multi-reference Retrieval** (trích xuất đặc trưng đa vùng, tìm kiếm đa vùng, so khớp chéo vùng, tính điểm tương đồng kết hợp và tìm bằng nhiều ảnh mẫu). Phát hiện khuôn mặt bằng YuNet đã có riêng trên CLI; nhận dạng danh tính bằng SFace, feedback/Rocchio, patch matching và HNSW chưa được triển khai. Xem [hướng dẫn đánh giá và kết quả kiểm chứng thực tế](docs/RETRIEVAL_EVALUATION.md#multi-scale-evaluation) để biết các bài kiểm thử, chỉ số trên dữ liệu đã gán nhãn và các tình huống dữ liệu còn cần đánh giá.
 
 ## 7. Hiểu về điểm tương đồng
 
@@ -381,7 +410,8 @@ image-intelligence/
 ├── README.md
 ├── .gitignore
 ├── models/
-│   └── dinov2-small.onnx       # tải riêng
+│   ├── dinov2-small.onnx       # tải riêng
+│   └── face_detection_yunet_2026may.onnx # cần cho face_cli
 ├── output/                    # báo cáo CSV do CLI tạo ra
 ├── src/
 │   ├── lib.rs
@@ -392,8 +422,12 @@ image-intelligence/
 │   ├── folder_scan.rs
 │   ├── image_retrieval.rs     # xếp hạng chính xác và quy trình truy vấn có cache
 │   ├── image_retrieval/tests.rs
+│   ├── face_engine/
+│   │   ├── mod.rs
+│   │   └── yunet.rs
 │   └── bin/
-│       └── scan.rs
+│       ├── scan.rs
+│       └── face_cli.rs
 └── desktop/
     ├── package.json
     ├── package-lock.json
@@ -534,7 +568,8 @@ Sử dụng trình chọn tệp hoặc thư mục của ứng dụng. Xác minh 
 - Thuật toán phân cụm tham lam dựa trên việc so sánh mọi cặp ảnh có chi phí so sánh bậc hai trong trường hợp xấu nhất và có thể phụ thuộc vào thứ tự xử lý.
 - Ma trận tương đồng chỉ được trả về cho các nhóm có tối đa 30 ảnh.
 - Tra cứu cache SHA-256 vẫn phải đọc nội dung tệp ảnh trong mỗi lần quét mới.
-- DINOv2 hiện là mô hình AI duy nhất được tích hợp; Multi-scale tái sử dụng đầu ra CLS của mô hình trên bốn vùng không gian, không phải so khớp patch token.
+- Luồng tìm kiếm Desktop dùng DINOv2; Multi-scale tái sử dụng đầu ra CLS trên bốn vùng không gian, không phải so khớp patch token. YuNet chạy riêng qua `face_cli` để phát hiện khuôn mặt.
+- Nhận dạng danh tính bằng SFace đang trong kế hoạch: chưa có căn chỉnh, embedding khuôn mặt, kho mẫu gán nhãn hay so khớp danh tính. Phát hiện khuôn mặt chưa xác định được người/nhân vật là ai.
 - Bộ cài production có thể phân phối và cơ chế xác định đường dẫn tài nguyên mô hình đóng gói kèm chưa được kiểm chứng. Chế độ phát triển từ mã nguồn là cách thiết lập được hỗ trợ trong hướng dẫn này.
 - Kế hoạch: tìm kiếm ứng viên bằng HNSW, cache thư viện ảnh/ảnh thu nhỏ có khả năng mở rộng, các mô hình thị giác bổ sung và benchmark trên các thư viện ảnh lớn hơn.
 

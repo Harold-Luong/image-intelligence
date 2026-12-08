@@ -2,6 +2,8 @@
 
 Retrieval ranks every eligible image against a single query; cluster membership does not restrict results. SHA-256 verifies identical bytes. Cosine measures global embedding alignment, not probability or character identity.
 
+**Face feature scope:** YuNet now provides basic face detection through the separate `face_cli` binary (`inspect`, `detect`, `detect-multiscale`). It returns boxes, five landmarks and detection confidence, with annotated image output. It is not part of the DINOv2 retrieval pipeline measured here. SFace embeddings and identity matching are planned, not implemented. The results below do not measure YuNet detection accuracy or SFace identity accuracy; see the [project flow and planned identity pipeline](PROJECT_FLOW.vi.md#81-phát-hiện-khuôn-mặt-bằng-yunet--cli).
+
 ## Reproducible automated checks
 
 - `cargo test`: deterministic vector ranking and SQLite/file integration tests without a model. Covers inclusive thresholds, Top-K, combined mode, ties, negative cosine, invalid/zero/non-finite vectors, exclusions, independent A–B–C matches, query cache reuse, selected-collection boundaries, missing/changed/renamed files, model changes, scanner compatibility and the 500-image guard.

@@ -4,6 +4,8 @@ A local AI-powered image intelligence platform for visual similarity search, dup
 
 The current implementation uses DINOv2-Small to extract image embeddings and group visually similar images locally. Image analysis does not require a cloud AI service.
 
+YuNet is also available through a standalone development CLI for basic face detection. It locates faces and five facial landmarks; identity recognition with SFace is the next planned step and is not implemented yet.
+
 ## Features
 
 - DINOv2-Small ONNX inference with normalized 384-dimensional embeddings.
@@ -19,8 +21,9 @@ The current implementation uses DINOv2-Small to extract image embeddings and gro
 - Tìm kiếm bằng 1–20 ảnh tham chiếu, fusion MAX/AVERAGE/CENTROID/HYBRID, trọng số tùy chỉnh và hủy tìm kiếm; giữ nguyên kết quả single-reference khi chỉ còn một mẫu hợp lệ.
 - Duplicate detection using SHA-256 plus whole-image matching across resize, format and compression variants, with a quality-based keeper recommendation and confirmed Windows Recycle Bin cleanup.
 - Standalone CLI and CSV export for folder scan results.
+- YuNet face detection CLI with model inspection, single-scale/multi-scale detection, and annotated image output.
 
-HNSW vector search and additional AI models are planned, not currently implemented. DINOv2 similarity alone does not establish file equality or character identity; use the separate exact-duplicate screen for cleanup.
+HNSW vector search and SFace identity recognition are planned, not currently implemented. DINOv2 similarity alone does not establish file equality or character identity; use the separate exact-duplicate screen for cleanup.
 
 ## 1. Technology Stack
 
@@ -28,7 +31,7 @@ HNSW vector search and additional AI models are planned, not currently implement
 | ------------------- | ---------------------------------- |
 | Core engine         | Rust (edition 2024)                |
 | Inference           | ONNX Runtime via `ort` 2.0.0-rc.10 |
-| AI model            | DINOv2-Small                       |
+| AI models           | DINOv2-Small (retrieval), YuNet (face detection CLI) |
 | Image preprocessing | Rust `image` crate                 |
 | Persistent cache    | SQLite via `rusqlite`              |
 | Content hashing     | SHA-256                            |
@@ -184,6 +187,32 @@ output/similarity.csv
 ```
 
 The CLI scanner is a separate entry point; do not assume it uses the Desktop UI's SQLite cache or in-memory snapshot unless the implementation has been refactored to share them.
+
+### 5.5. Detect faces with YuNet (development CLI)
+
+Run from the repository root with the model at `models/face_detection_yunet_2026may.onnx`. This is the path currently fixed in `src/face_engine/yunet.rs`; the CLI has no model-path argument. These commands use YuNet independently of DINOv2.
+
+```bash
+cargo run --release --bin face_cli -- inspect
+cargo run --release --bin face_cli -- detect "path/to/image.jpg" 0.7 640 "faces-single.png"
+cargo run --release --bin face_cli -- detect-multiscale "path/to/image.jpg" 0.5 1280 "faces-multiscale.png"
+```
+
+Syntax: `face_cli detect|detect-multiscale <image> [threshold] [max_side] [output]`. Arguments are positional; supply earlier optional arguments to set a later one.
+
+| Command | Default threshold | Default max side | Behavior |
+| --- | ---: | ---: | --- |
+| `inspect` | — | — | Run a zero-filled `[1, 3, 320, 320]` tensor and print output shapes/counts; no image detection |
+| `detect` | 0.7 | 640 | Detect at one resized resolution |
+| `detect-multiscale` | 0.5 | 1280 | Combine resolutions from 320/640/1280 up to `max_side`, plus `max_side`, then remove overlapping detections |
+
+`threshold` must be finite and in `[0, 1]`; `max_side` must be in `[32, 4096]`. Images are not upscaled, and duplicate effective resolutions are skipped in multi-scale mode. Both detection commands default to `face-detected.png` and reject an output path that already exists. The output's parent directory must exist.
+
+The CLI prints timing, face count, confidence, bounding boxes `[x, y, width, height]`, and five landmark coordinates in original-image pixels. It saves a copy with green boxes and red landmarks, including when no faces are found. Confidence is a detection score, not identity similarity; `Face #1` is an index within that run, not a person ID.
+
+YuNet currently has no Desktop integration, face embedding cache, identity gallery, or SFace inference. The planned identity pipeline is **YuNet detection → face alignment using landmarks → SFace embeddings → comparison with labeled references**. Its matching thresholds and character recognition quality still need implementation and evaluation. YuNet multi-scale varies input resolution; DINOv2 multi-scale retrieval compares spatial views.
+
+See the [Vietnamese project flow](docs/PROJECT_FLOW.vi.md#81-phát-hiện-khuôn-mặt-bằng-yunet--cli) for preprocessing and the planned SFace integration.
 
 ## 6. Run the Desktop Application
 
@@ -350,7 +379,7 @@ Four Float32 vectors require **6,144 raw bytes/image**, versus 1,536 for Global 
 
 **Example:** start with Weighted Average and all views, prepare the collection, then search from a portrait crop. Compare the same query using Standard and Balanced; inspect which regions drive high scores. Calibrate thresholds on labeled images rather than assuming the previous Global threshold has the same meaning for aggregate scores. Multi-scale does not guarantee character recognition or eliminate background/clothing false positives.
 
-The implementation includes **Multi-scale Embedding, Multi-scale Retrieval, Cross-view Matching, Combined Similarity Scoring and Multi-reference Retrieval**. Feedback/Rocchio, patch matching, face recognition and HNSW remain outside this release. See [evaluation instructions and measured verification](docs/RETRIEVAL_EVALUATION.md#multi-scale-evaluation) for tests, labeled metrics and outstanding dataset scenarios.
+The implementation includes **Multi-scale Embedding, Multi-scale Retrieval, Cross-view Matching, Combined Similarity Scoring and Multi-reference Retrieval**. YuNet face detection is available separately in the CLI; SFace identity recognition, feedback/Rocchio, patch matching and HNSW remain unimplemented. See [evaluation instructions and measured verification](docs/RETRIEVAL_EVALUATION.md#multi-scale-evaluation) for tests, labeled metrics and outstanding dataset scenarios.
 
 ### 6.7. Tìm ảnh bằng nhiều ảnh tham chiếu và Hybrid Fusion
 
@@ -416,7 +445,8 @@ image-intelligence/
 ├── README.md
 ├── .gitignore
 ├── models/
-│   └── dinov2-small.onnx       # downloaded separately
+│   ├── dinov2-small.onnx       # downloaded separately
+│   └── face_detection_yunet_2026may.onnx # required by face_cli
 ├── output/                    # generated CLI CSV reports
 ├── src/
 │   ├── lib.rs
@@ -427,8 +457,12 @@ image-intelligence/
 │   ├── folder_scan.rs
 │   ├── image_retrieval.rs     # exact ranking and cached query workflow
 │   ├── image_retrieval/tests.rs
+│   ├── face_engine/
+│   │   ├── mod.rs
+│   │   └── yunet.rs
 │   └── bin/
-│       └── scan.rs
+│       ├── scan.rs
+│       └── face_cli.rs
 └── desktop/
     ├── package.json
     ├── package-lock.json
@@ -569,7 +603,8 @@ Use the application's file or directory picker. Verify that the Tauri asset prot
 - Greedy all-pairs-based clustering has quadratic worst-case comparison cost and can depend on processing order.
 - Similarity matrices are returned only for groups of at most 30 images.
 - SHA-256 cache lookup still reads image file contents on each new scan.
-- DINOv2 is the only integrated AI model at present; multi-scale reuses its CLS output over four spatial views, not patch-token matching.
+- Desktop retrieval uses DINOv2; multi-scale reuses its CLS output over four spatial views, not patch-token matching. YuNet face detection runs separately through `face_cli`.
+- SFace identity recognition is planned: alignment, face embeddings, labeled references and identity matching are not implemented. Face detection alone does not identify a person or character.
 - A portable production installer and bundled model resource resolution have not been verified. Development mode from the source checkout is the supported setup in this guide.
 - Planned: HNSW candidate search, scalable gallery/thumbnail caching, additional visual models, and benchmarking on larger libraries.
 

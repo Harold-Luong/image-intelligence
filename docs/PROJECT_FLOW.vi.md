@@ -1,12 +1,14 @@
 # Image Intelligence — Luồng hoạt động, tính năng và thuật toán
 
-Ngày cập nhật: **08/12/2026**. Đối chiếu mã nguồn tại commit **`49812a5`**.
+Ngày cập nhật: **08/12/2026**. Phần desktop đối chiếu tại commit **`49812a5`**; phần YuNet đối chiếu mã nguồn CLI đang có trong working tree, chưa nằm trong commit này.
 
 Tài liệu mô tả những gì đã triển khai trong dự án. Các ngưỡng và trọng số dưới đây là cấu hình hiện tại, chưa phải kết luận về độ chính xác trên mọi bộ ảnh.
 
 ## 1. Dự án hiện làm được gì?
 
 Ứng dụng desktop xử lý ảnh trên máy tính: tìm ảnh giống mẫu, nhóm ảnh giống nhau, tìm bản trùng và so sánh hai ảnh. Luồng desktop hiện hướng tới Windows.
+
+Đã bổ sung **YuNet để phát hiện khuôn mặt cơ bản trên CLI**. Kết quả gồm vị trí khuôn mặt và 5 điểm mốc, chưa có danh tính người/nhân vật. **SFace là bước phát triển tiếp theo** để tạo đặc trưng khuôn mặt và phục vụ so khớp danh tính; chưa tích hợp vào CLI hay desktop.
 
 | Tính năng đã có | Người dùng thao tác | Kết quả / kỹ thuật chính |
 | --- | --- | --- |
@@ -22,6 +24,7 @@ Tài liệu mô tả những gì đã triển khai trong dự án. Các ngưỡn
 | Xem ảnh và chi tiết | Mở ảnh lớn, xem điểm và vùng so sánh | Giải thích kết quả, dùng kết quả làm ảnh mẫu mới |
 | Theo dõi và hủy tìm kiếm | Xem tiến độ, nhấn Hủy tìm kiếm | Hủy có phối hợp; giữ dữ liệu phân tích đã lưu |
 | CLI xuất CSV | Chạy công cụ `scan` | Xuất điểm từng cặp ảnh và danh sách nhóm |
+| CLI phát hiện khuôn mặt | Chạy `face_cli inspect`, `detect` hoặc `detect-multiscale` | Kiểm tra đầu ra YuNet, phát hiện khung và 5 điểm mốc, lưu ảnh đánh dấu |
 | Công cụ kiểm thử / đánh giá | Chạy test, script và example | Kiểm tra thứ hạng, cache, nhiều mẫu, nhiều vùng và dọn ảnh |
 
 ## 2. Flow sử dụng tổng thể
@@ -80,7 +83,7 @@ flowchart TD
 ### Dữ liệu đầu vào và mô hình
 
 - Luồng desktop duyệt JPG/JPEG, PNG, WebP, BMP, TIF/TIFF, gồm thư mục con; tối đa 500 tệp ảnh được phát hiện.
-- Mô hình hiện tại: **DINOv2-Small**, chạy bằng **ONNX Runtime** thông qua crate Rust `ort`.
+- Mô hình trong luồng quét/tìm kiếm desktop: **DINOv2-Small**, chạy bằng **ONNX Runtime** thông qua crate Rust `ort`. YuNet thuộc luồng CLI riêng ở mục 8.1.
 - Ảnh cơ bản được đổi sang RGB, resize sao cho cạnh ngắn bằng 256 pixel, rồi cắt giữa 224 × 224 pixel bằng bộ lọc CatmullRom.
 - Giá trị RGB được chuẩn hóa theo mean `[0.485, 0.456, 0.406]`, std `[0.229, 0.224, 0.225]`; tensor có dạng `[1, 3, 224, 224]`.
 - Lấy CLS token 384 chiều từ `last_hidden_state`, sau đó chuẩn hóa L2. Vector này biểu diễn đặc trưng thị giác để so sánh.
@@ -278,6 +281,7 @@ Mã nguồn: [duplicates.rs](../src/duplicates.rs), [duplicates/visual.rs](../sr
 | Ứng dụng desktop | Tauri 2 | Hộp thoại tệp, gọi Rust qua IPC, phục vụ ảnh cục bộ |
 | Engine | Rust | Đọc ảnh, tiền xử lý, tính điểm, phân nhóm và kiểm tra bản trùng |
 | AI | DINOv2-Small, ONNX Runtime | Tạo vector 384 chiều từ ảnh hoặc vùng ảnh |
+| Phát hiện khuôn mặt trên CLI | YuNet, ONNX Runtime | Trả khung, 5 điểm mốc và confidence; chưa nhận dạng danh tính |
 | Lưu dữ liệu AI | SQLite, `rusqlite`, WAL | Cache bền vững theo nội dung và phiên bản mô hình |
 | Nhận diện nội dung tệp | SHA-256 | Khóa cache, bản sao y hệt và kiểm tra trước thao tác |
 | Chạy việc nặng | `spawn_blocking` | Đưa xử lý ảnh ra worker thay vì chặn luồng giao diện |
@@ -294,6 +298,62 @@ Hủy tìm kiếm không nhất thiết dừng tức thì giữa một lệnh đ
 **CLI:** `cargo run --bin scan -- <directory> [threshold]` xuất `output/similarity.csv` và `output/groups.csv`. CLI có luồng quét riêng, chưa dùng cơ chế cache/thư mục chung của desktop; danh sách định dạng CLI hiện gồm JPG/JPEG, PNG, WebP, BMP.
 
 Mã nguồn: [commands.rs](../desktop/src-tauri/src/commands.rs), [operation_state.rs](../desktop/src-tauri/src/operation_state.rs), [search_control.rs](../src/search_control.rs), [bin/scan.rs](../src/bin/scan.rs).
+
+### 8.1. Phát hiện khuôn mặt bằng YuNet — CLI
+
+Phần hiện có nằm trong [face_engine/mod.rs](../src/face_engine/mod.rs), [yunet.rs](../src/face_engine/yunet.rs) và [face_cli.rs](../src/bin/face_cli.rs). Binary `face_cli` nạp trực tiếp module `face_engine` qua đường dẫn; module chưa được export từ `src/lib.rs` hay nối vào các lệnh Tauri.
+
+Chạy từ thư mục gốc dự án. Mô hình phải có tại **`models/face_detection_yunet_2026may.onnx`**, theo hằng `MODEL_PATH`; chưa có tham số CLI để đổi mô hình. Luồng này không cần mô hình DINOv2.
+
+```powershell
+cargo run --release --bin face_cli -- inspect
+cargo run --release --bin face_cli -- detect "C:/images/sample.jpg" 0.7 640 "faces-single.png"
+cargo run --release --bin face_cli -- detect-multiscale "C:/images/sample.jpg" 0.5 1280 "faces-multiscale.png"
+```
+
+| Lệnh / tham số | Hành vi hiện tại |
+| --- | --- |
+| `inspect` | Chạy tensor toàn số 0 `[1, 3, 320, 320]`, in shape/số phần tử của `cls`, `obj`, `bbox`, `kps` ở stride 8/16/32; không đọc ảnh thật |
+| `detect <image> [threshold] [max_side] [output]` | Phát hiện một kích thước; mặc định threshold `0.7`, max_side `640` |
+| `detect-multiscale <image> [threshold] [max_side] [output]` | Phát hiện nhiều kích thước; mặc định threshold `0.5`, max_side `1280` |
+| `threshold` | Giá trị hữu hạn trong `[0, 1]`, lọc điểm phát hiện khuôn mặt |
+| `max_side` | Số nguyên trong `[32, 4096]`, giới hạn cạnh dài khi resize, trước khi thêm vùng đệm |
+| `output` | Mặc định `face-detected.png`; từ chối đường dẫn đã tồn tại, thư mục cha phải có sẵn |
+
+Tham số theo vị trí: muốn chỉ định `output` phải truyền cả `threshold` và `max_side`. CLI in số khuôn mặt, thời gian, confidence, bounding box `[x, y, width, height]` và 5 điểm mốc theo tọa độ pixel ảnh gốc. Ảnh lưu có khung xanh lá và điểm mốc đỏ; trường hợp không có khuôn mặt vẫn lưu ảnh.
+
+```mermaid
+flowchart TD
+    A["Ảnh đầu vào"] --> B["Đọc RGB, resize giữ tỷ lệ và không phóng to"]
+    B --> C["Pad lên bội số 32; BGR, CHW, float32"]
+    C --> D["YuNet qua ONNX Runtime"]
+    D --> E["Giải mã cls / obj / bbox / kps ở stride 8, 16, 32"]
+    E --> F["Lọc confidence, đổi tọa độ về ảnh gốc"]
+    F --> G["Sắp điểm giảm dần và NMS"]
+    G --> H["Nếu nhiều kích thước: gộp và NMS toàn cục"]
+    H --> I["In kết quả; vẽ khung và điểm mốc; lưu ảnh"]
+```
+
+Tiền xử lý dùng bộ lọc Triangle, đổi RGB sang BGR và bố trí tensor `[1, 3, H, W]`; giữ giá trị pixel ở thang 0–255 dạng `f32`, không dùng chuẩn hóa ImageNet của DINOv2. Confidence được tính bằng `sqrt(clamp(cls, 0, 1) × clamp(obj, 0, 1))`. Mỗi lần phát hiện giữ tối đa 5.000 ứng viên có điểm cao nhất trước khi áp dụng NMS (Non-Maximum Suppression); loại khung có IoU lớn hơn `0.3` với khung đã chọn.
+
+Chế độ nhiều kích thước lấy các mức trong `[320, 640, 1280]` không vượt `max_side`, thêm chính `max_side`, rồi bỏ mức trùng. Engine giới hạn theo kích thước ảnh gốc để tránh suy luận lặp ở cùng độ phân giải; gộp kết quả và chạy NMS toàn cục với cùng ngưỡng IoU `0.3`. **Multi-scale YuNet thay đổi độ phân giải đầu vào**, còn multi-scale DINOv2 ở mục 5 lấy các vùng ảnh khác nhau.
+
+Confidence không phải điểm cùng danh tính. `Face #1`, `Face #2` chỉ đánh số kết quả trong lượt chạy, không phải ID ổn định của người/nhân vật. CLI chưa có lưu embedding khuôn mặt, tracking, tìm theo danh tính hoặc tích hợp cache/thư mục chung của desktop.
+
+### 8.2. Hướng phát triển: kết hợp YuNet và SFace để nhận dạng danh tính
+
+Luồng dự kiến bên dưới phân biệt phần đã có và phần cần phát triển:
+
+| Bước | Vai trò | Trạng thái |
+| --- | --- | --- |
+| YuNet | Phát hiện khuôn mặt, bounding box và 5 điểm mốc | Đã có trên CLI |
+| Căn chỉnh khuôn mặt | Dùng điểm mốc để chuẩn bị ảnh khuôn mặt phù hợp đầu vào SFace | Chưa triển khai |
+| SFace | Trích xuất embedding khuôn mặt để phục vụ so khớp | Chưa tích hợp mô hình / suy luận |
+| Kho mẫu danh tính | Lưu mẫu khuôn mặt và nhãn người/nhân vật để đối chiếu | Chưa triển khai |
+| So khớp danh tính | So sánh embedding với mẫu, áp dụng ngưỡng và trả trạng thái chưa xác định khi không đủ phù hợp | Chưa triển khai / hiệu chỉnh ngưỡng |
+| Tích hợp sản phẩm | Đưa kết quả vào tìm kiếm hoặc giao diện desktop | Chưa triển khai |
+
+Mục tiêu tiếp theo là nhận dạng danh tính người/nhân vật từ khuôn mặt. Cần đánh giá riêng khả năng phát hiện và khả năng phân biệt danh tính trên tập ảnh mục tiêu, đặc biệt nếu có nhân vật minh họa/anime; chưa có kết quả để khẳng định YuNet + SFace đáp ứng các trường hợp đó. Không dùng ngưỡng phát hiện YuNet hoặc ngưỡng cosine DINOv2 làm ngưỡng danh tính mặc định cho SFace.
 
 ## 9. Kiểm thử và đánh giá đã có
 
@@ -322,11 +382,13 @@ node scripts/smoke-shared-library.mjs
 
 Tham khảo [kịch bản đánh giá retrieval](RETRIEVAL_EVALUATION.md), [smoke nguồn chung](../desktop/scripts/smoke-shared-library.mjs), [công thức chỉ số đánh giá](../src/retrieval_evaluation.rs).
 
+**YuNet:** các kết quả test/benchmark ở trên thuộc luồng desktop và DINOv2, không xác nhận độ chính xác phát hiện khuôn mặt. `inspect` chỉ kiểm tra suy luận và cấu trúc đầu ra. Dùng các lệnh mục 8.1 để kiểm tra thủ công ảnh không có, có một hoặc nhiều khuôn mặt; đối chiếu khung/điểm mốc và số phát hiện sai/bỏ sót. Tài liệu này chưa ghi nhận benchmark YuNet trên dữ liệu có nhãn hoặc kết quả nhận dạng bằng SFace.
+
 ## 10. Giới hạn và phần chưa triển khai
 
 - Desktop giới hạn 500 ảnh; dữ liệu danh sách thư mục chưa được lưu thành chỉ mục bền vững qua lần khởi động.
 - Chưa dùng HNSW/ANN, cơ sở dữ liệu vector chuyên dụng hay tìm kiếm ảnh bằng câu văn.
-- Chưa có nhận diện danh tính người/nhân vật, phát hiện chủ thể hoặc tự tách nền; điểm cao có thể đến từ nền, màu, trang phục hay bố cục.
+- Đã có phát hiện khuôn mặt bằng YuNet trên CLI; chưa có nhận dạng danh tính người/nhân vật bằng SFace, phát hiện chủ thể tổng quát hoặc tự tách nền. Điểm DINOv2 cao có thể đến từ nền, màu, trang phục hay bố cục.
 - Các ngưỡng mặc định và trọng số nhiều mẫu/nhiều vùng chưa được hiệu chỉnh cho mọi bộ ảnh thực tế.
 - Chưa tự theo dõi thay đổi thư mục ngoài ứng dụng; người dùng cần nhấn Cập nhật thư mục.
 - Cache giúp giảm suy luận nhưng không loại bỏ mọi lần đọc/hash tệp. So sánh hai ảnh và CLI hiện chưa tái sử dụng cache như luồng tìm kiếm desktop.

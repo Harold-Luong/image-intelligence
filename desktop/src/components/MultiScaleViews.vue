@@ -33,9 +33,11 @@ watch(() => props.path, async path => {
             <figure v-for="item in previews.filter(p => views.includes(p.view))" :key="item.view">
                 <img :src="item.url" :alt="`${title}: ${viewNames[item.view]}`" width="224" height="224" />
                 <figcaption><strong>{{ viewNames[item.view] }}</strong>
+                    <details><summary>Thông tin vùng ảnh</summary>
                     <span>Vùng gốc x/y/w/h: {{ item.geometry.source_region.join(' / ') }}</span>
                     <span v-if="item.geometry.resized_crop">Cắt sau resize {{ item.geometry.resized_size.join(' × ') }}: {{ item.geometry.resized_crop.join(' / ') }}</span>
                     <span v-else>Resize {{ item.geometry.resized_size.join(' × ') }} · Đệm L/T/R/B: {{ item.geometry.padding.join(' / ') }}</span>
+                    </details>
                 </figcaption>
             </figure>
         </div>

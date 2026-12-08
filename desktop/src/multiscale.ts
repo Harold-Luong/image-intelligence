@@ -1,5 +1,5 @@
 export type ImageView = 'global' | 'full_image' | 'upper_region' | 'lower_region';
-export const viewNames: Record<ImageView, string> = { global: 'Global (cắt giữa)', full_image: 'Toàn ảnh', upper_region: 'Vùng trên 65%', lower_region: 'Vùng dưới 65%' };
+export const viewNames: Record<ImageView, string> = { global: 'Vùng giữa ảnh', full_image: 'Toàn ảnh', upper_region: 'Vùng trên 65%', lower_region: 'Vùng dưới 65%' };
 export interface MultiScaleOptions {
     full_image: boolean; upper_region: boolean; lower_region: boolean; cross_view: boolean;
     strategy: 'global_only' | 'weighted_average' | 'maximum_similarity' | 'balanced';

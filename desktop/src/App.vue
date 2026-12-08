@@ -11,7 +11,7 @@ const busy = ref(false);
 const libraryVersion = ref(0);
 const collectionVersion = ref(0);
 const retrievalIndexVersion = ref(0);
-const viewNames = { scan: 'Quét thư mục', compare: 'So sánh ảnh', duplicates: 'Ảnh trùng lặp', retrieval: 'Tìm ảnh tương đồng' };
+const viewNames = { scan: 'Quét thư mục', compare: 'So sánh ảnh', duplicates: 'Ảnh trùng lặp', retrieval: 'Tìm ảnh giống mẫu' };
 </script>
 
 <template>
@@ -25,7 +25,7 @@ const viewNames = { scan: 'Quét thư mục', compare: 'So sánh ảnh', duplica
             <nav aria-label="Chức năng chính">
                 <button :class="['nav-item', { active: activeView === 'retrieval' }]"
                     :aria-pressed="activeView === 'retrieval'" :disabled="busy" @click="activeView = 'retrieval'">
-                    <AppIcon name="search" /> <span>Tìm ảnh tương đồng</span>
+                    <AppIcon name="search" /> <span>Tìm ảnh giống mẫu</span>
                 </button>
                 <button :class="['nav-item', { active: activeView === 'scan' }]"
                     :aria-pressed="activeView === 'scan'" :disabled="busy" @click="activeView = 'scan'">

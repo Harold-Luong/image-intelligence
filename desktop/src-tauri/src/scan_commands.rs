@@ -18,12 +18,14 @@ pub struct ScanState(pub Arc<Mutex<Option<Arc<ScanSnapshot>>>>);
 pub async fn scan_images(
     app: AppHandle,
     state: State<'_, ScanState>,
+    duplicates: State<'_, crate::duplicate_commands::DuplicateState>,
     operations: State<'_, OperationState>,
     directory: String,
     threshold: f32,
     on_progress: Channel<ScanProgress>,
 ) -> Result<ScanResult, String> {
     let operation = operations.begin()?;
+    duplicates.invalidate()?;
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
 
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;

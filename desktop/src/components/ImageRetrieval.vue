@@ -7,12 +7,9 @@ import AppIcon from './AppIcon.vue';
 import ImagePreview from './ImagePreview.vue';
 import MultiScaleViews from './MultiScaleViews.vue';
 import { defaultMultiScale, viewNames, type ImageView, type ScoreBreakdown, type MultiScaleMetadata, type PreparationResponse } from '../multiscale';
+import type { CollectionInfo } from '../library';
 import { defaultFusionWeights, type FusionMode, type MultiReferenceMetadata, type FusionBreakdown } from '../multireference';
 
-interface CollectionInfo {
-    directory: string; indexed_images: number; total_images: number;
-    failed: number; cache_hits: number; inferred: number; warnings: string[];
-}
 interface Hit { rank: number; image_path: string; file_name: string; similarity: number; is_exact_duplicate: boolean; multiscale?: ScoreBreakdown }
 interface SearchOptions { threshold: number | null; limit: number | null; exclude_query: boolean; exclude_exact_duplicates: boolean }
 interface SearchResult {
@@ -25,9 +22,9 @@ interface SearchResult {
     fusion_details?: Record<string, FusionBreakdown>;
 }
 interface Progress { phase: string; processed: number; total: number; failed: number }
-const props = defineProps<{ collectionVersion: number; libraryVersion: number }>();
-const emit = defineEmits<{ 'busy-change': [busy: boolean]; indexed: [] }>();
-const collection = ref<CollectionInfo | null>(null);
+const props = defineProps<{ collection: CollectionInfo | null; collectionVersion: number; libraryVersion: number }>();
+const emit = defineEmits<{ 'busy-change': [busy: boolean] }>();
+const collection = computed(() => props.collection);
 const query = ref('');
 const queries = ref<string[]>([]);
 const selectionBusy = ref(false);
@@ -68,7 +65,6 @@ const customLimit = ref(100);
 const excludeQuery = ref(true);
 const excludeExact = ref(false);
 const busy = ref(false);
-const indexing = ref(false);
 const error = ref('');
 const result = ref<SearchResult | null>(null);
 const appliedOptions = ref('');
@@ -88,18 +84,7 @@ const pending = computed(() => result.value !== null && JSON.stringify(configura
 const progressLabel = computed(() => ({ references: 'Đang phân tích ảnh mẫu', complete: 'Hoàn tất', loading_cache: 'Đang đọc dữ liệu đã lưu', loading_model: 'Đang chuẩn bị tìm kiếm', inference: 'Đang phân tích ảnh', generating_views: 'Đang phân tích các vùng ảnh', similarity: 'Đang so sánh ảnh', sorting: 'Đang sắp xếp kết quả' }[progress.value.phase] || 'Đang xử lý'));
 const cacheStatus = computed(() => !result.value ? 'Chưa kiểm tra' : result.value.query_cache_hit ? 'Đã dùng dữ liệu lưu' : 'Đã tính mới và lưu');
 watch(busy, value => emit('busy-change', value), { flush: 'sync' });
-let refreshId = 0;
-async function refreshCollection() {
-    const id = ++refreshId;
-    result.value = null; previewPath.value = '';
-    preparation.value = null; expandedHit.value = '';
-    try {
-        const info = await invoke<CollectionInfo | null>('indexed_collection');
-        if (id === refreshId) collection.value = info;
-    } catch (e) { if (id === refreshId) { collection.value = null; error.value = String(e); } }
-}
 onMounted(async () => {
-    void refreshCollection();
     try {
         const stop = await getCurrentWebview().onDragDropEvent(event => {
             if (!retrievalRoot.value?.offsetParent || busy.value || selectionBusy.value) { dragOver.value = false; return; }
@@ -110,8 +95,8 @@ onMounted(async () => {
     } catch { /* Native file dropping is unavailable in a plain browser preview. */ }
 });
 onUnmounted(() => { disposed = true; unlistenDrop?.(); });
-watch(() => props.collectionVersion, refreshCollection);
-watch(() => props.libraryVersion, () => { queries.value = []; query.value = ''; resolution.value = ''; error.value = ''; selectionNotice.value = ''; void refreshCollection(); });
+watch(() => props.collectionVersion, () => { resetQueryResults(); preparation.value = null; });
+watch(() => props.libraryVersion, () => { queries.value = []; query.value = ''; resolution.value = ''; error.value = ''; selectionNotice.value = ''; resetQueryResults(); preparation.value = null; });
 function fileName(path: string) { return path.split(/[\\/]/).filter(Boolean).pop() || path; }
 function resetFilter() {
     mode.value = 'combined'; threshold.value = 0.70;
@@ -174,27 +159,6 @@ async function selectQuery() {
         if (selected) await addQueries(typeof selected === 'string' ? [selected] : selected);
     } catch (e) { error.value = String(e); }
 }
-async function indexDirectory(reuse = false) {
-    if (busy.value) return;
-    let path: string | null = reuse ? collection.value?.directory ?? null : null;
-    try {
-        if (!reuse) {
-            const selected = await open({ directory: true, multiple: false, recursive: true });
-            path = typeof selected === 'string' ? selected : null;
-        }
-        if (!path) return;
-        busy.value = true; indexing.value = true; error.value = '';
-        ++refreshId; collection.value = null; result.value = null; previewPath.value = '';
-        progress.value = { phase: '', processed: 0, total: 0, failed: 0 };
-        const onProgress = new Channel<Progress>();
-        onProgress.onmessage = value => { progress.value = value; };
-        collection.value = await invoke<CollectionInfo>('index_image_collection', { directory: path, onProgress });
-    } catch (e) { error.value = String(e); }
-    finally {
-        if (indexing.value) emit('indexed');
-        indexing.value = false; busy.value = false;
-    }
-}
 async function search() {
     if (!queries.value.length || !collection.value || busy.value || selectionBusy.value || !validOptions.value) return;
     busy.value = true; error.value = ''; result.value = null;
@@ -245,27 +209,12 @@ async function prepareViews() {
     <section ref="retrievalRoot" class="page retrieval-page" aria-labelledby="retrieval-heading">
         <div class="page-heading"><div><h1 id="retrieval-heading">Tìm ảnh giống ảnh mẫu</h1>
             <p>Chọn ảnh mẫu để tìm những ảnh có hình dáng, màu sắc hoặc bố cục gần giống trong thư mục của bạn.</p></div></div>
-        <div class="panel retrieval-collection">
-            <div><div class="section-heading"><span class="step-number">01</span><h2>Chọn thư mục ảnh</h2></div>
-                <p class="selected-path">{{ collection?.directory || 'Chọn nơi chứa ảnh bạn muốn tìm, hoặc dùng thư mục đã quét ở trang Quét thư mục.' }}</p>
-                <p v-if="collection" class="field-note">Đã sẵn sàng tìm trong {{ collection.indexed_images }} ảnh.<template v-if="collection.failed"> Có {{ collection.failed }} ảnh không xử lý được.</template></p>
-                <p class="field-note">Tìm cả trong thư mục con, tối đa 500 ảnh. Cập nhật thư mục ảnh sau khi thêm, đổi tên hoặc sửa ảnh.</p>
-            </div>
-            <div class="retrieval-actions">
-                <button class="button secondary" :disabled="busy" @click="indexDirectory()"><AppIcon name="folder" />{{ collection ? 'Đổi thư mục ảnh' : 'Chọn thư mục ảnh' }}</button>
-                <button v-if="collection" class="button secondary" :disabled="busy" @click="indexDirectory(true)">Cập nhật thư mục ảnh</button>
-            </div>
-        </div>
+        <p v-if="collection" class="field-note">Tìm trong: {{ collection.directory }}</p>
+        <p v-else class="notice-banner">Chọn và quét thư mục ảnh dùng chung ở phía trên để bắt đầu.</p>
         <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
-        <div v-if="indexing" class="panel progress-panel" role="status">
-            <strong>Đang chuẩn bị thư mục ảnh · {{ progress.processed }} / {{ progress.total }} ảnh · {{ progress.failed }} lỗi</strong>
-            <progress :value="progress.processed" :max="progress.total || 1" aria-label="Tiến độ chuẩn bị thư mục ảnh" />
-        </div>
-        <details v-if="collection?.warnings.length" class="panel warnings"><summary>{{ collection.warnings.length }} lưu ý khi chuẩn bị thư mục ảnh</summary>
-            <p v-for="(warning, i) in collection.warnings" :key="i">{{ warning }}</p></details>
         <div class="retrieval-layout">
             <section :class="['panel retrieval-query', { 'reference-drop-active': dragOver }]" aria-labelledby="query-heading">
-                <div class="section-heading"><span class="step-number">02</span><h2 id="query-heading">Chọn ảnh mẫu</h2></div>
+                <div class="section-heading"><span class="step-number">01</span><h2 id="query-heading">Chọn ảnh mẫu</h2></div>
                 <p class="field-note">Kéo thả ảnh vào đây hoặc chọn từ máy. Đã chọn {{ queries.length }} / 20 ảnh mẫu.</p>
                 <button class="image-picker" :disabled="busy || selectionBusy" aria-label="Chọn ảnh mẫu" @click="selectQuery">
                     <img v-if="query && !previewFailed" :key="query" :src="convertFileSrc(query)" :alt="fileName(query)" @load="queryLoaded" @error="previewFailed = true" />
@@ -292,7 +241,7 @@ async function prepareViews() {
                 </template>
             </section>
             <section class="panel retrieval-options" aria-labelledby="search-options-heading">
-                <div class="section-heading"><span class="step-number">03</span><h2 id="search-options-heading">Chọn cách tìm</h2></div>
+                <div class="section-heading"><span class="step-number">02</span><h2 id="search-options-heading">Chọn cách tìm</h2></div>
                 <fieldset :disabled="busy">
                     <div class="search-filter-control">
                         <label for="retrieval-filter">Bạn muốn tìm rộng hay lọc kỹ?</label>
@@ -363,12 +312,12 @@ async function prepareViews() {
                     <p>Kiểm tra lại thiết lập: điểm từ −1 đến 1, số ảnh từ 1 đến 500. Mức ưu tiên phải là số không âm và có ít nhất một giá trị lớn hơn 0.</p>
                     <button class="button secondary" @click="advancedOpen = true">Mở thiết lập để kiểm tra</button>
                 </div>
-                <p v-if="!collection?.indexed_images || !query" class="field-note">{{ !collection?.indexed_images ? 'Chọn và chuẩn bị thư mục ảnh ở bước 1 để bắt đầu.' : 'Chọn ít nhất một ảnh mẫu ở bước 2 để bắt đầu.' }}</p>
+                <p v-if="!collection?.indexed_images || !query" class="field-note">{{ !collection?.indexed_images ? 'Chọn và quét thư mục ảnh dùng chung ở phía trên để bắt đầu.' : 'Chọn ít nhất một ảnh mẫu để bắt đầu.' }}</p>
                 <button class="button primary full-width" :disabled="busy || selectionBusy || !collection?.indexed_images || !query || !validOptions" @click="search">
-                    <span v-if="busy && !indexing" class="spinner"></span><AppIcon v-else name="search" />{{ busy && !indexing ? 'Đang tìm…' : 'Tìm ảnh' }}</button>
+                    <span v-if="busy" class="spinner"></span><AppIcon v-else name="search" />{{ busy ? 'Đang tìm…' : 'Tìm ảnh' }}</button>
             </section>
         </div>
-        <div v-if="busy && !indexing" class="notice-banner" role="status">{{ preparing ? 'Phân tích các vùng ảnh' : 'Tìm ảnh' }} · {{ progressLabel }} · {{ progress.processed }} / {{ progress.total }}
+        <div v-if="busy" class="notice-banner" role="status">{{ preparing ? 'Phân tích các vùng ảnh' : 'Tìm ảnh' }} · {{ progressLabel }} · {{ progress.processed }} / {{ progress.total }}
             <progress :value="progress.processed" :max="progress.total || 1" aria-label="Tiến độ xử lý ảnh" />
             <button v-if="requestId" class="button secondary" :disabled="cancelling" @click="cancelSearch">{{ cancelling ? 'Đang hủy…' : 'Hủy tìm kiếm' }}</button>
             <p v-if="cancelling" class="field-note">Đang hoàn tất bước xử lý hiện tại trước khi dừng. Dữ liệu đã phân tích được giữ lại cho lần tìm sau.</p>

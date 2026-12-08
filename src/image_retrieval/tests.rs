@@ -475,6 +475,44 @@ fn shared_index_preserves_strict_clustering_and_reuses_cache() {
 }
 
 #[test]
+fn one_index_supplies_grouping_retrieval_and_duplicate_detection() {
+    let f = fixture();
+    assert_eq!(f.snapshot.directory(), f.root.canonicalize().unwrap());
+    assert_eq!(f.snapshot.image_paths().len(), 4);
+    // A later file must not silently expand the collection used by duplicates.
+    std::fs::copy(f.root.join("0.png"), f.root.join("later.png")).unwrap();
+    let grouped = f.snapshot.recluster(0.8).unwrap();
+    assert_eq!(grouped.processed, 4);
+    let duplicates = crate::duplicates::scan_duplicate_paths(
+        f.snapshot.directory(),
+        f.snapshot.image_paths(),
+        1,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(duplicates.report.scanned, 4);
+    assert!(
+        duplicates
+            .report
+            .groups
+            .iter()
+            .flat_map(|g| &g.files)
+            .all(|file| !file.path.ends_with("later.png"))
+    );
+    let found = retrieve_with(
+        &f.snapshot,
+        &f.root.join("0.png"),
+        &f.model,
+        &f.cache,
+        &options(None, Some(100)),
+        |_| panic!("shared vectors must be reused"),
+    )
+    .unwrap();
+    assert_eq!(found.total_indexed, 4);
+    assert_eq!(found.total_candidates, 4);
+}
+
+#[test]
 fn index_retains_empty_folder_and_500_image_safeguards() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("images");

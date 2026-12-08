@@ -1,6 +1,47 @@
 use super::*;
 use tempfile::TempDir;
 
+#[test]
+fn shared_paths_do_not_discover_new_files_or_count_repeated_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let first = temp.path().join("first.png");
+    let second = temp.path().join("second.png");
+    fs::write(&first, b"same content").unwrap();
+    fs::write(&second, b"same content").unwrap();
+    let paths = vec![first.clone(), second.clone(), first];
+    fs::write(temp.path().join("added-after-index.png"), b"same content").unwrap();
+    let snapshot = scan_duplicate_paths(temp.path(), &paths, 9, |_| {}).unwrap();
+    assert_eq!(snapshot.report.scanned, 2);
+    assert_eq!(snapshot.report.groups[0].files.len(), 2);
+    assert!(
+        snapshot.report.groups[0]
+            .files
+            .iter()
+            .all(|file| !file.path.contains("added-after-index"))
+    );
+}
+
+#[test]
+fn shared_paths_report_missing_and_outside_files_without_accepting_them() {
+    let temp = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let valid = temp.path().join("valid.png");
+    let invalid = outside.path().join("outside.png");
+    fs::write(&valid, b"same content").unwrap();
+    fs::write(&invalid, b"same content").unwrap();
+    let snapshot = scan_duplicate_paths(
+        temp.path(),
+        &[valid, invalid, temp.path().join("missing.png")],
+        10,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(snapshot.report.scanned, 1);
+    assert_eq!(snapshot.report.failed, 2);
+    assert_eq!(snapshot.report.errors.len(), 3); // Undecodable valid image also reports exact-only fallback.
+    assert!(snapshot.report.groups.is_empty());
+}
+
 fn fixture() -> (TempDir, DuplicateSnapshot) {
     let temp = tempfile::tempdir().unwrap();
     for name in ["a.png", "b.png", "c.png"] {

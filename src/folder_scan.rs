@@ -65,6 +65,9 @@ pub(crate) struct ImageFeature {
 // ==================================================
 
 pub struct ScanSnapshot {
+    // Keep the discovered files even when AI extraction fails: exact duplicate
+    // detection can still inspect those files without rediscovering the folder.
+    paths: Vec<PathBuf>,
     pub(crate) features: Vec<ImageFeature>,
     pub(crate) directory: PathBuf,
     pub(crate) model_key: String,
@@ -259,6 +262,7 @@ pub fn index_folder(
     // ==============================================
 
     let snapshot = ScanSnapshot {
+        paths,
         features,
         directory: directory.to_owned(),
         model_key: cache.model_key().to_owned(),
@@ -281,6 +285,14 @@ pub fn index_folder(
 // ==================================================
 
 impl ScanSnapshot {
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
+
+    pub fn image_paths(&self) -> &[PathBuf] {
+        &self.paths
+    }
+
     pub fn recluster(&self, threshold: f32) -> Result<ScanResult> {
         ensure!((0.0..=1.0).contains(&threshold), "Invalid threshold");
 

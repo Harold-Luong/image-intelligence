@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
+import type { CollectionInfo } from '../library';
 import AppIcon from './AppIcon.vue';
 import ImagePreview from './ImagePreview.vue';
 
@@ -22,8 +22,9 @@ interface RecycleFailure { path: string; message: string }
 interface RecycleOutcome { removed: string[]; failures: RecycleFailure[]; report: DuplicateReport }
 interface Confirmation { scanId: number; hash: string; kind: DuplicateGroup['kind']; keep: DuplicateFile; remove: DuplicateFile[] }
 
+const props = defineProps<{ collection: CollectionInfo | null; collectionVersion: number }>();
 const emit = defineEmits<{ 'busy-change': [busy: boolean]; 'library-changed': [] }>();
-const directory = ref('');
+const directory = computed(() => props.collection?.directory || '');
 const result = ref<DuplicateReport | null>(null);
 const keepers = ref<Record<string, string>>({});
 const scanning = ref(false);
@@ -41,6 +42,18 @@ const extraFiles = computed(() => result.value?.groups.reduce((sum, group) => su
 const extraBytes = computed(() => result.value?.groups.reduce((sum, group) => sum + group.files
     .filter(file => file.path !== keepers.value[group.hash]).reduce((bytes, file) => bytes + file.size, 0), 0) ?? 0);
 watch(busy, (value) => emit('busy-change', value), { flush: 'sync' });
+watch(() => props.collectionVersion, () => {
+    result.value = null; keepers.value = {}; previewPath.value = '';
+    error.value = ''; requiresRescan.value = false;
+    confirmation.value = null; confirmDialog.value?.close();
+});
+let lastDirectory = '';
+watch(() => props.collection, value => {
+    if (value && value.directory !== lastDirectory) {
+        lastDirectory = value.directory;
+        notice.value = ''; failures.value = [];
+    }
+}, { immediate: true });
 
 function fileName(path: string) { return path.split(/[\\/]/).filter(Boolean).pop() || path; }
 function formatBytes(bytes: number) {
@@ -55,19 +68,6 @@ function applyReport(report: DuplicateReport) {
         group.files.some(file => file.path === keepers.value[group.hash])
             ? keepers.value[group.hash]! : group.recommended_path]));
 }
-async function selectFolder() {
-    if (busy.value) return;
-    try {
-        const selected = await open({ directory: true, multiple: false, recursive: true });
-        if (typeof selected === 'string' && selected !== directory.value) {
-            directory.value = selected;
-            result.value = null;
-            keepers.value = {};
-            error.value = ''; notice.value = ''; failures.value = [];
-            requiresRescan.value = false;
-        }
-    } catch (e) { error.value = String(e); }
-}
 async function scan() {
     if (!directory.value || busy.value) return;
     scanning.value = true;
@@ -79,7 +79,7 @@ async function scan() {
         const onProgress = new Channel<DuplicateProgress>();
         onProgress.onmessage = message => { progress.value = message; };
         applyReport(await invoke<DuplicateReport>('scan_duplicate_images', {
-            directory: directory.value, onProgress,
+            onProgress,
         }));
         requiresRescan.value = false;
     } catch (e) { error.value = String(e); }
@@ -117,6 +117,7 @@ async function confirmCleanup() {
             : 'Chưa chuyển được tệp nào. Bản giữ lại vẫn được giữ nguyên; xem thông báo bên dưới.';
     } catch (e) {
         error.value = String(e);
+        notice.value = `Không thể hoàn tất dọn ảnh: ${String(e)}. Thư mục dùng chung sẽ được cập nhật lại.`;
         requiresRescan.value = true;
     } finally {
         // Native operations can partially finish even if IPC fails. Drop old
@@ -138,16 +139,15 @@ async function confirmCleanup() {
         </div>
         <div class="panel duplicate-source">
             <div class="duplicate-source-path"><AppIcon name="folder" :size="24" />
-                <div><strong>{{ directory ? fileName(directory) : 'Chọn thư mục cần kiểm tra' }}</strong>
-                    <p>{{ directory || 'Quét cả thư mục con · Tối đa 500 ảnh · Không chạy model AI' }}</p></div></div>
+                <div><strong>{{ directory ? fileName(directory) : 'Chưa có thư mục dùng chung' }}</strong>
+                    <p>{{ directory || 'Chọn và quét thư mục ảnh dùng chung ở phía trên.' }}</p></div></div>
             <div class="duplicate-source-actions">
-                <button class="button secondary" :disabled="busy" @click="selectFolder">{{ directory ? 'Đổi thư mục' : 'Chọn thư mục' }}</button>
                 <button class="button primary" :disabled="!directory || busy" @click="scan">
                     <span v-if="scanning" class="spinner"></span><AppIcon v-else name="copy" :size="18" />
-                    {{ scanning ? 'Đang kiểm tra…' : result ? 'Quét lại ảnh trùng' : 'Tìm ảnh trùng' }}</button>
+                    {{ scanning ? 'Đang kiểm tra…' : result ? 'Kiểm tra lại ảnh trùng' : 'Kiểm tra ảnh trùng' }}</button>
             </div>
         </div>
-        <p class="duplicate-explanation">Tìm cả bản sao trùng file và cùng ảnh khác độ phân giải, định dạng hoặc mức nén. Các phiên bản được đối chiếu bố cục, màu sắc và chi tiết trên toàn ảnh; cùng nhân vật hoặc cùng nền chưa đủ để ghép nhóm.</p>
+        <p class="duplicate-explanation">Kiểm tra các ảnh trong thư mục dùng chung: bản sao y hệt hoặc cùng ảnh khác độ phân giải, định dạng hay mức nén. Các phiên bản được đối chiếu bố cục, màu sắc và chi tiết trên toàn ảnh; cùng nhân vật hoặc cùng nền chưa đủ để ghép nhóm.</p>
         <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
         <p v-if="notice" class="notice-banner" role="status">{{ notice }}</p>
         <p v-if="requiresRescan && result" class="pending-banner" role="status">Kết quả có thể đã thay đổi. Hãy quét lại ảnh trùng trước khi tiếp tục dọn.</p>
@@ -162,7 +162,7 @@ async function confirmCleanup() {
         </div>
         <section v-if="!result && !scanning" class="panel duplicate-empty">
             <span class="empty-icon"><AppIcon name="copy" :size="32" /></span><h2>Chưa có kết quả kiểm tra</h2>
-            <p>Chọn thư mục để tìm các bản sao. Bạn sẽ chọn ảnh giữ lại và xem danh sách tệp trước khi xác nhận dọn.</p>
+            <p>Dùng danh sách ảnh đã quét để kiểm tra các bản sao. Bạn sẽ chọn ảnh giữ lại và xem danh sách tệp trước khi xác nhận dọn.</p>
             <span class="badge"><AppIcon name="shield" :size="16" /> Không xóa vĩnh viễn</span>
         </section>
         <template v-if="result">

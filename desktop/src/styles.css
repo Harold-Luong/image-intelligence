@@ -44,6 +44,15 @@ button { color: inherit; }
 .breadcrumb-divider { padding: 0 12px; color: #576469; }
 .local-badge { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .page { padding: 34px 32px 40px; max-width: 1660px; margin: 0 auto; }
+.shared-library {padding:24px 32px 0;max-width:1660px;margin:0 auto;}
+.shared-library-panel {padding:20px;display:flex;align-items:center;justify-content:space-between;gap:24px;}
+.shared-library-description {min-width:0;}
+.shared-library-actions {display:flex;flex-wrap:wrap;gap:10px;flex-shrink:0;max-width:320px;}
+.shared-library > .notice-banner,.shared-library > .error-banner,.shared-library > .warnings {margin-top:14px;margin-bottom:0;}
+.shared-library .field-note {font-size:12px;line-height:1.65;}
+.shared-library progress {display:block;width:100%;margin-top:10px;}
+@media(max-width:1050px){.shared-library-panel{align-items:stretch;flex-direction:column;}.shared-library-actions{max-width:none;}}
+@media(max-width:540px){.shared-library{padding:20px 18px 0;}}
 .page-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 30px; }
 .eyebrow { color: var(--accent); font-size: 11px; font-weight: 600; letter-spacing: 1.7px; margin-bottom: 9px; }
 .page-heading p:not(.eyebrow) { margin-top: 10px; color: var(--muted); font-size: 12px; }

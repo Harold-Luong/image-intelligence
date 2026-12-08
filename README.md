@@ -234,14 +234,17 @@ The existing Tauri Dialog plugin and asset protocol configuration should already
 
 ### 6.2. Folder Scanner
 
-1. Click **Browse** and choose a local image directory.
-2. Set the similarity threshold (start with `0.80`).
-3. Click **Start Scan**.
-4. Review scan progress, image groups, group statistics, and warnings.
-5. Expand **View Similarity Matrix** to inspect pairwise scores for a supported group size.
-6. Optionally hide single-image groups.
+1. In **Thư mục ảnh dùng chung**, click **Chọn và quét thư mục**. This discovers the image files and prepares their AI features once for the current session.
+2. Use **Tìm ảnh giống mẫu**, **Nhóm ảnh giống nhau**, or **Ảnh trùng lặp** with that same source. Switching tabs preserves results and does not rescan the directory.
+3. In **Nhóm ảnh giống nhau**, select the grouping threshold (initially `0.80`) and click **Nhóm ảnh**. Grouping reuses the prepared vectors without rediscovery or new inference.
+4. Use **Đổi thư mục** to replace the shared source. This clears all previous results, including duplicate cleanup candidates. Canceling the folder dialog keeps the current source.
+5. Use **Cập nhật thư mục** after adding, removing, renaming or editing files outside the app. Unchanged image content reuses the persistent cache. After restarting, prepare the folder again.
+
+Duplicate detection uses the discovered file list, including files whose AI extraction failed, and performs its own content/quality checks when requested. It does not walk the directory again or use AI similarity to decide which files to remove. **So sánh ảnh** remains an independent comparison of two manually selected images.
 
 For initial testing, use a directory containing around 20–100 images. The current Desktop scanner is limited to 500 discovered images.
+
+The shared-library browser regression test is `desktop/scripts/smoke-shared-library.mjs`. With Vite running, run `node scripts/smoke-shared-library.mjs` from `desktop`; it uses an external Playwright installation (`PLAYWRIGHT_MODULE`) and Edge by default. It checks one-scan reuse across all three tools, folder cancellation/replacement, failed scans, automatic refresh after cleanup, and narrow layouts with a mocked Tauri bridge.
 
 ### 6.3. Embedding Cache and Re-clustering
 
@@ -251,29 +254,29 @@ The first scan stores successfully extracted embeddings in a local SQLite databa
 | ------------------ | ----------------------------------------------------------------------------- |
 | Cache Hits         | Images whose embeddings were reused during the last scan                      |
 | New Embeddings     | Images whose embeddings were newly extracted and saved during the last scan   |
-| Start Scan         | Discover files, check cache, infer missing embeddings, and cluster            |
-| Apply Threshold    | Re-cluster the last successful scan's embeddings in RAM without new inference |
+| Chọn và quét thư mục | Discover files and prepare shared image features once; grouping runs on request |
+| Nhóm ảnh / Áp dụng cách nhóm mới | Group the shared vectors in RAM without new inference |
 
 To test:
 
 1. Scan a folder for the first time.
 2. Scan it again without changing the files. Expect zero new embeddings and all valid processed images to be cache hits, assuming the model and feature version have not changed.
-3. Change the threshold and click **Apply Threshold**. This does not reread image files or run the model.
+3. Change the threshold and click **Áp dụng cách nhóm mới**. This does not reread image files or run the model.
 4. Restart the app and scan again to verify the persistent cache.
 
-Cache statistics shown after re-clustering describe the last scan, not the number of inferences performed by the re-clustering operation. If files have been added, removed, or changed, use **Start Scan** rather than **Apply Threshold**.
+Cache statistics shown after re-clustering describe the last scan, not the number of inferences performed by the re-clustering operation. If files have been added, removed, or changed, use **Cập nhật thư mục** to refresh the shared source.
 
 ### 6.4. Duplicate Images, Quality Selection and Cleanup
 
-1. Open **Ảnh trùng lặp**, choose a folder, then click **Tìm ảnh trùng**.
-2. Review **Trùng file (SHA-256)** groups and **Cùng ảnh · Khác phiên bản** groups. The latter find whole-image variants with different resolution, encoding or compression. This scans subfolders, supports up to 500 image files, and does not load or run the AI model.
+1. Prepare **Thư mục ảnh dùng chung** once, then open **Ảnh trùng lặp** and click **Kiểm tra ảnh trùng**.
+2. Review **Trùng file (SHA-256)** groups and **Cùng ảnh · Khác phiên bản** groups. The latter find whole-image variants with different resolution, encoding or compression. This checks the shared list of up to 500 discovered files, including subfolder images. Duplicate matching itself does not load or run the AI model.
 3. The recommended copy is selected automatically. Cards show dimensions, format and relative sharpness. The recommendation prioritizes measured sharpness at a common scale; among copies within 10% of the best sharpness, it prioritizes pixel count, then finer JPEG quantization, then sharpness and path for ties. File size is not a quality score. You can preview the images and choose a different copy to **Giữ lại**.
 4. Click **Dọn N bản trùng**. The confirmation lists the retained file and every file to move.
 5. Confirm **Chuyển N tệp vào Thùng rác**, or choose **Hủy** to leave files untouched.
 
 Cleanup rechecks each file against its own scanned SHA-256, including the retained version: visual variants need not share a hash. Every candidate is checked before any move, then rechecked immediately before its move. Changed or missing files produce an error; links and junctions are excluded. Operations retain one verified copy and use the Windows Recycle Bin, with no permanent-delete fallback. Restore moved files through Windows Recycle Bin when needed. Moving files there does not immediately free disk space. The displayed duplicate size sums the actual files selected for removal and updates when the keeper changes.
 
-Results update after each group cleanup, including partial failures. A cleanup attempt clears previous similarity/compare results to avoid showing missing files; scan again to refresh them. The persistent SQLite embedding cache is preserved. Duplicate scan results themselves stay in memory and must be scanned again after restarting the app.
+After a cleanup attempt, including partial failures, the app clears old results and automatically refreshes the shared source. The persistent SQLite embedding cache is preserved. Click **Kiểm tra ảnh trùng** again to inspect the remaining files. Failed cleanup messages remain visible. Duplicate reports stay in memory; replacing or refreshing the shared source also invalidates their cleanup session in the backend.
 
 **Visual matching.** Decode each distinct file content once, apply EXIF orientation, and compare whole-image 128×128 samples with alpha preserved. Candidates must have aspect ratios within 1%, a 64-bit difference-hash distance of at most 10, normalized RGBA mean absolute error at most 0.025, and mean local structural similarity (SSIM) at least 0.97. Every 8×8 tile must pass color/alpha error checks and SSIM ≥ 0.65; at most 12 of the 256 tiles may be below 0.90. Every distinct version must match every other version in its group, so A–B and B–C alone never merge A and C. Exact hash buckets stay together. Matching is deterministic and conservative; these are initial heuristic thresholds, not probabilities or proof of identical pixels.
 
@@ -281,11 +284,11 @@ Results update after each group cleanup, including partial failures. A cleanup a
 
 **Verification.** `cargo test --lib duplicates` covers generated PNG/BMP/WebP/JPEG variants, resizing, JPEG quality preference, a larger blurred copy, changed subjects/colors/alpha/crops, EXIF orientation, non-transitive grouping, exact-only fallback and revalidation/partial failures during cleanup. These fixtures are regression tests, not an accuracy benchmark on a labeled photo collection. `desktop/scripts/smoke-duplicates.mjs` exercises the UI with a mocked Tauri bridge, using the same external Playwright/Edge setup as the retrieval smoke script.
 
-### 6.5. Image Retrieval — Tìm ảnh tương đồng
+### 6.5. Image Retrieval — Tìm ảnh giống mẫu
 
-1. Open **Tìm ảnh tương đồng**. Choose **Chọn thư mục và lập chỉ mục**, or reuse the collection from a completed **Quét thư mục** scan. Indexing includes subfolders and keeps the 500-image safeguard.
-2. Choose **Chọn ảnh mẫu**. The reference can be outside the collection. Its preview, path, filename and available resolution appear in the query panel.
-3. Select a search mode: threshold only, Top-K only, or both. The initial settings are cosine **0.70** and at most **100** results. Top-K supports 10/20/50/100/500 and an integer custom limit of 1–500; thresholds support the full cosine range −1 to 1.
+1. Prepare **Thư mục ảnh dùng chung**, then open **Tìm ảnh giống mẫu**. The prepared collection is shared with grouping and duplicate detection.
+2. Choose **Chọn ảnh mẫu**. The reference can be outside the collection. Its preview, filename and available resolution appear in the query panel.
+3. Adjust **Tìm rộng hơn → Lọc kỹ hơn** and the maximum number of images. **Tùy chọn nâng cao** exposes the exact minimum score and the three filtering modes: threshold only, Top-K only, or both. The initial settings are cosine **0.70** and at most **100** results. Top-K supports 10/20/50/100/500 and an integer custom limit of 1–500; thresholds support the full cosine range −1 to 1.
 4. Optionally exclude the query path (enabled initially) and/or all files with matching SHA-256 (disabled initially). Click **Tìm ảnh**.
 5. Review ranked cards, scores, duplicate badges and warnings. Click a thumbnail for a larger preview, or **Dùng làm ảnh mẫu** to search from that result.
 
@@ -307,7 +310,7 @@ These labels and defaults have not been calibrated for your dataset. Scores are 
 
 `image_retrieval::rank_candidates` is a reusable pure ranking API. `retrieve_similar_images` handles file validation and query caching. A query SHA-256 hit reuses its SQLite vector; a miss uses the existing DINOv2 engine once and saves the result. The database schema and `dinov2-small-cls-preprocess-v1:<model checksum>` key remain compatible. Model checksum validation still runs on each search, so a warm search includes disk/checksum work, not just vector comparisons; this is noticeably slower in unoptimized debug builds.
 
-The asynchronous Tauri commands `index_image_collection` and `retrieve_similar_images` run blocking work in workers under the existing shared operation guard. `indexed_collection` exposes metadata from the same `ScanState` used by Folder Scanner. Replacing the index invalidates old group results; a new folder scan updates retrieval's collection. Duplicate cleanup clears stale views and snapshots. Retrieval only reads source images and writes the existing embedding cache.
+The asynchronous Tauri commands `index_image_collection` and `retrieve_similar_images` run blocking work in workers under the existing shared operation guard. `indexed_collection` exposes metadata from the same `ScanState` used by Folder Scanner. Replacing the shared source invalidates old group/search results and the duplicate cleanup session. Duplicate detection uses `ScanSnapshot::image_paths` through `scan_duplicate_paths`, without another folder walk. Duplicate cleanup clears stale views and snapshots, then the UI refreshes the shared source once. Retrieval only reads source images and writes the existing embedding cache.
 
 **Current limits.** The collection index is not persisted as a path table: after restarting, index the folder again; unchanged content reuses SQLite embeddings. Missing/changed candidates are skipped with warnings. Re-index after adding, modifying, moving or renaming files; unchanged renamed content reuses its cached vector. Candidate freshness uses path, size, creation time and modification time, with an additional content hash check for exact-copy claims. Changes that deliberately preserve metadata can evade the general freshness check; concurrent external file edits are not locked. Query bytes and model checksum are rechecked during search. DINOv2's existing center crop/global embedding can miss small details and respond to background, clothing or composition rather than subject identity. JPEG, PNG, WebP, BMP and TIFF discovery follows the existing scanner; decoder/model failures are reported. The model must remain available at the existing development path; packaging the model for distribution is unchanged.
 

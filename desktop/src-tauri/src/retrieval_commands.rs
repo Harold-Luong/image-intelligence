@@ -170,11 +170,13 @@ pub fn indexed_collection(state: State<'_, ScanState>) -> Result<Option<Collecti
 pub async fn index_image_collection(
     app: AppHandle,
     state: State<'_, ScanState>,
+    duplicates: State<'_, crate::duplicate_commands::DuplicateState>,
     operations: State<'_, OperationState>,
     directory: String,
     on_progress: Channel<ScanProgress>,
 ) -> Result<CollectionInfo, String> {
     let operation = operations.begin()?;
+    duplicates.invalidate()?;
     let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let state = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {

@@ -159,14 +159,12 @@ fn file_hash(file: &mut File) -> Result<String> {
 pub fn scan_duplicates(
     directory: &Path,
     scan_id: u64,
-    mut progress: impl FnMut(DuplicateProgress),
+    progress: impl FnMut(DuplicateProgress),
 ) -> Result<DuplicateSnapshot> {
     ensure!(
         directory.is_absolute() && directory.is_dir(),
         "Hãy chọn một thư mục ảnh hợp lệ."
     );
-    let root = fs::canonicalize(directory)?;
-    let started = Instant::now();
     let mut paths = Vec::new();
     let mut errors = Vec::new();
     for entry in WalkDir::new(directory).follow_links(false) {
@@ -197,7 +195,39 @@ pub fn scan_duplicates(
             "Mỗi lần quét hỗ trợ tối đa 500 ảnh. Hãy chọn thư mục nhỏ hơn."
         );
     }
+    scan_paths(directory, paths, errors, scan_id, progress)
+}
+
+/// Inspect exactly the shared library's discovered files, without walking the
+/// folder again. Content is still verified before duplicate matching/deletion.
+pub fn scan_duplicate_paths(
+    directory: &Path,
+    paths: &[PathBuf],
+    scan_id: u64,
+    progress: impl FnMut(DuplicateProgress),
+) -> Result<DuplicateSnapshot> {
+    scan_paths(directory, paths.to_vec(), Vec::new(), scan_id, progress)
+}
+
+fn scan_paths(
+    directory: &Path,
+    mut paths: Vec<PathBuf>,
+    mut errors: Vec<String>,
+    scan_id: u64,
+    mut progress: impl FnMut(DuplicateProgress),
+) -> Result<DuplicateSnapshot> {
+    ensure!(
+        directory.is_absolute() && directory.is_dir(),
+        "Hãy chọn một thư mục ảnh hợp lệ."
+    );
+    let root = fs::canonicalize(directory)?;
+    let started = Instant::now();
     paths.sort();
+    paths.dedup();
+    ensure!(
+        paths.len() <= 500,
+        "Mỗi lần quét hỗ trợ tối đa 500 ảnh. Hãy chọn thư mục nhỏ hơn."
+    );
     let total = paths.len();
     progress(DuplicateProgress {
         processed: 0,

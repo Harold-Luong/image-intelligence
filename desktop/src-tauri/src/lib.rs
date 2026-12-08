@@ -1,9 +1,11 @@
 mod commands;
-mod face_commands;
 mod duplicate_commands;
+mod face_commands;
+mod library_commands;
 mod operation_state;
 mod retrieval_commands;
 mod scan_commands;
+mod storage_paths;
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -21,8 +23,22 @@ pub fn run() {
         .manage(operation_state::SearchState::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let database = storage_paths::data(app.handle())?.join("embeddings.db");
+            dinov2_engine::library::LibraryStore::open(&database)?.recover_interrupted()?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             greet,
+            library_commands::library_current,
+            library_commands::library_index,
+            library_commands::library_history,
+            library_commands::library_files,
+            library_commands::library_control,
+            library_commands::library_storage,
+            library_commands::library_maintain,
+            face_commands::face_cache_status,
+            face_commands::set_face_cache_verification,
             face_commands::authorize_face_image,
             face_commands::process_face_image,
             face_commands::compare_face_sets,

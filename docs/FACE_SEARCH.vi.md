@@ -26,11 +26,11 @@ Mở **Khuôn mặt → Tìm nhân vật**. Tính năng dùng YuNet tìm mặt v
 - Quét tối đa 500 ảnh và 2.000 mặt hợp lệ; mỗi ảnh tối đa 100 phát hiện, 40 triệu điểm ảnh, 128 MB. Thư mục vượt giới hạn được báo lỗi.
 - JPG/JPEG, PNG, WebP, BMP và TIFF; không theo liên kết thư mục. Ảnh không có mặt và lỗi từng ảnh được tính riêng; lỗi xử lý có chi tiết trên UI.
 - Thư viện tìm nhân vật có dữ liệu riêng với tab nhóm thư mục. Quét để tìm không thay kết quả nhóm và ngược lại. Không cần tính ma trận so sánh giữa mọi mặt thư viện.
-- Giữ đặc trưng của từng mặt trong RAM và ảnh xem trước theo phiên. Tìm lại duyệt tất cả mặt thư viện; không giới hạn kết quả theo nhóm hoặc Top-K. UI chia trang 24 ảnh.
-- Thay đổi ngưỡng không đọc lại ảnh nguồn. Kết quả và ảnh xem trước thuộc lần quét đã hoàn tất; sau thay đổi tệp cần quét lại. Dữ liệu chưa lưu bền vững qua lần mở ứng dụng.
+- Candidate YuNet, kết quả phát hiện và vector SFace được lưu trong SQLite; ảnh căn chỉnh/thumbnail có cache riêng. Snapshot kết quả tìm kiếm vẫn theo phiên. Mở lại ứng dụng cần chọn/quét thư mục, nhưng dữ liệu tương thích được dùng lại mà không chạy AI. Tìm lại duyệt tất cả mặt thư viện; UI chia trang 24 ảnh.
+- Đổi ngưỡng so sánh không chạy AI. Áp dụng ngưỡng phát hiện mới dùng lại candidate cache trong độ bao phủ; mặt mới có thể cần SFace. Bật kiểm tra SHA-256 trong **Bộ nhớ đệm khuôn mặt** nếu cần xác minh toàn bộ nội dung file. Xem [hướng dẫn cache](FACE_CACHE.vi.md).
 - Quét mới chỉ thay dữ liệu thư viện sau khi thành công. Hủy/lỗi toàn lượt giữ lần quét thành công trước. Nếu quét đã hoàn tất rồi hủy tìm kiếm, dữ liệu vừa quét vẫn có thể dùng lại.
 - Ảnh gốc được giữ nguyên. Đây là tìm theo khuôn mặt tương đồng, chưa có kho tên/danh tính được xác nhận.
-- Ảnh xem trước giữ tỷ lệ gốc, cạnh dài tối đa 1024 và không phóng lớn ảnh nhỏ. Nếu đang dùng kết quả từ bản cũ tạo ảnh xem trước vuông, cần chạy bản mới rồi quét lại thư viện để tạo lại ảnh đúng tỷ lệ.
+- Ảnh toàn cảnh đọc trực tiếp từ file gốc và giữ tỷ lệ; backend chỉ sinh crop khuôn mặt. File bị thay đổi/xóa bên ngoài ứng dụng cần cập nhật lại thư viện.
 
 Mã chính: [search.rs](../src/face_engine/search.rs), [folder.rs](../src/face_engine/folder.rs), [FaceLibrarySearch.vue](../desktop/src/components/FaceLibrarySearch.vue).
 

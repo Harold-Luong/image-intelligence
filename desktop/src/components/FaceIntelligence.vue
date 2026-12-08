@@ -8,6 +8,7 @@ import FacePreview from './FacePreview.vue';
 import FaceCards from './FaceCards.vue';
 import FaceFolderGroups from './FaceFolderGroups.vue';
 import FaceLibrarySearch from './FaceLibrarySearch.vue';
+import FaceCacheStatus from './FaceCacheStatus.vue';
 import { defaultFaceConfig, fileName, type FaceResult, type ProcessedFace, type FaceComparison, type FacePair } from '../faces';
 import '../faces.css';
 
@@ -193,6 +194,7 @@ onUnmounted(() => { disposed = true; unlisten?.(); if (requestId.value) void inv
 <template>
     <section ref="root" class="page face-page" :class="{ 'face-dragging': dragging }" aria-labelledby="face-heading">
         <div class="page-heading"><div><p class="eyebrow">TÌM VÀ SO SÁNH KHUÔN MẶT · XỬ LÝ TRÊN MÁY</p><h1 id="face-heading">Khuôn mặt</h1><p>Tìm ảnh chứa nhân vật trong ảnh mẫu, so sánh và nhóm khuôn mặt.</p></div><span class="badge">{{ tab === 'search' ? 'Tìm nhân vật bằng ảnh mẫu' : tab === 'folder' ? 'Nhóm ảnh theo khuôn mặt' : `${allResults.length} / 24 ảnh trong phiên` }}</span></div>
+        <FaceCacheStatus :busy="busy || folderBusy || searchBusy" />
         <div class="face-tabs" role="tablist" aria-label="Chức năng khuôn mặt"><button v-for="t in tabs" :key="t.id" role="tab" :aria-selected="tab === t.id" :class="{ active: tab === t.id }" :disabled="busy || folderBusy || searchBusy" @click="tab = t.id">{{ t.label }}</button></div>
         <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
         <p v-if="notice" class="notice-banner" role="status">{{ notice }}</p>

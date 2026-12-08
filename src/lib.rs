@@ -3,6 +3,7 @@ pub mod embedding_cache;
 pub mod face_engine;
 pub mod folder_scan;
 pub mod image_retrieval;
+pub mod library;
 pub mod model;
 pub mod multireference_retrieval;
 pub mod multiscale;

@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::operation_state::OperationState;
-use tauri::{AppHandle, Manager, State, ipc::Channel};
+use tauri::{AppHandle, State, ipc::Channel};
 
 // Application state.
 #[derive(Default)]
@@ -26,7 +26,7 @@ pub async fn scan_images(
 ) -> Result<ScanResult, String> {
     let operation = operations.begin()?;
     duplicates.invalidate()?;
-    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let data_dir = crate::storage_paths::data(&app).map_err(|e| e.to_string())?;
 
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
 

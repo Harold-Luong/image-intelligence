@@ -7,7 +7,7 @@ import { defaultFaceConfig, fileName, type FaceFolderResult, type FaceFolderProg
 
 const props = defineProps<{ sharedDirectory?: string }>();
 const emit = defineEmits<{ 'busy-change': [value: boolean] }>();
-const directory = ref('');
+const directory = ref(props.sharedDirectory || '');
 const config = reactive(defaultFaceConfig());
 const threshold = ref(0.5);
 const result = ref<FaceFolderResult | null>(null);
@@ -105,7 +105,7 @@ function members(ids: string[], groupId: number) { return (expanded.value.includ
         <div class="panel face-folder-source">
             <div class="face-panel-heading"><div><h2>Nhóm ảnh có khuôn mặt giống nhau</h2><p class="field-note">Tìm khuôn mặt trong thư mục và thư mục con, rồi so sánh để chia nhóm. Ảnh có nhiều khuôn mặt có thể nằm trong nhiều nhóm.</p></div><AppIcon name="folder" :size="28" /></div>
             <label for="face-folder-path" class="field-note">Thư mục ảnh</label>
-            <div class="face-folder-path"><input id="face-folder-path" v-model="directory" type="text" placeholder="Chọn hoặc dán đường dẫn thư mục ảnh" :disabled="busy || loading" /><button class="button secondary" :disabled="busy || loading" @click="pickDirectory"><AppIcon name="folder" />Chọn thư mục</button><button v-if="props.sharedDirectory" class="button secondary" :disabled="busy || loading" @click="directory=props.sharedDirectory">Dùng thư mục chung</button></div>
+            <div class="face-folder-path"><input id="face-folder-path" v-model="directory" type="text" placeholder="Chọn thư viện ảnh dùng chung ở phía trên" :disabled="busy || loading || !!props.sharedDirectory" /><button v-if="!props.sharedDirectory" class="button secondary" :disabled="busy || loading" @click="pickDirectory"><AppIcon name="folder" />Chọn thư mục</button></div>
             <div class="face-folder-controls">
                 <div><div class="threshold-value"><label for="face-folder-threshold">Mức giống nhau để vào cùng nhóm</label><output>{{ threshold.toFixed(3) }}</output></div><input id="face-folder-threshold" v-model.number="threshold" type="range" min="0" max="1" step="0.001" :disabled="busy" aria-describedby="face-folder-threshold-help" /><div class="range-labels"><span>Thấp: dễ vào cùng nhóm</span><span>Cao: phải giống hơn</span></div><p id="face-folder-threshold-help" class="field-note">Tăng nếu nhóm lẫn nhiều người; giảm nếu cùng một người bị tách thành nhiều nhóm. Ví dụ: đặt 0.50 thì các mặt trong nhóm phải có điểm giống nhau từ 0.50 trở lên. Đây không phải tỷ lệ phần trăm.</p></div>
                 <div class="face-actions"><button class="button primary" :disabled="busy || loading || !directory.trim() || !configValid || !thresholdValid" @click="scan"><AppIcon name="search" />{{ result ? 'Quét lại thư mục' : 'Quét và nhóm khuôn mặt' }}</button><button v-if="result" class="button secondary" :disabled="busy || !thresholdValid" @click="regroup()"><AppIcon name="refresh" />Áp dụng mức nhóm mới</button></div>

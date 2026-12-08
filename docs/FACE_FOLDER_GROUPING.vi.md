@@ -32,7 +32,7 @@ Khuôn mặt đại diện là thành viên có tổng điểm với các thành
 - Tối đa **500 ảnh, 2.000 mặt hợp lệ mỗi lượt**; mỗi ảnh tối đa 100 phát hiện, 40 megapixel và 128 MB. Không âm thầm cắt lấy 500 ảnh đầu khi thư mục vượt giới hạn.
 - Ảnh được đọc lần lượt. Model session được tái sử dụng; không giữ toàn bộ ảnh đã giải mã trong RAM.
 - Ảnh xem trước đã áp dụng hướng EXIF, cạnh tối đa 1024; thumbnail/căn chỉnh được tạo từ ảnh gốc. Các tệp này nằm trong vùng dữ liệu ứng dụng theo phiên, tách khỏi ảnh nguồn và dữ liệu xuất bởi CLI.
-- Ma trận điểm cosine được giữ trong phiên để nhóm lại, tối đa khoảng 16 MB cho 2.000 mặt. Chưa có cache SQLite hoặc chỉ mục khuôn mặt bền vững sau khi thoát.
+- Ma trận điểm cosine được giữ trong phiên để nhóm lại, tối đa khoảng 16 MB cho 2.000 mặt. Candidate/kết quả YuNet và vector SFace có [cache SQLite bền vững](FACE_CACHE.vi.md); sau khi thoát cần dựng lại snapshot nhóm nhưng có thể dùng lại inference đã lưu. Chưa có chỉ mục thư viện bền vững dùng chung mọi chức năng.
 - Quét mới chỉ thay kết quả cũ khi hoàn tất. Hủy hoặc lỗi toàn lượt giữ lại kết quả thành công trước; hủy có hiệu lực giữa các bước xử lý. Lỗi từng ảnh/từng mặt được ghi nhận để tiếp tục phần còn lại.
 - Sau khi thêm, sửa, đổi tên hoặc xóa ảnh bên ngoài ứng dụng, cần **Quét lại thư mục**. Nhóm lại sử dụng ảnh chụp trạng thái của lần quét trước.
 

@@ -1,18 +1,14 @@
-﻿use anyhow::{Result, ensure};
+use anyhow::{Result, ensure};
 use image::{RgbImage, imageops};
 
 pub const THUMBNAIL_SIZE: u32 = 256;
 pub const FACE_EXPANSION: f32 = 1.5;
 
-pub fn create_thumbnail(
-    image: &RgbImage,
-    bbox: &[f32; 4],
-) -> Result<RgbImage> {
+pub fn create_thumbnail(image: &RgbImage, bbox: &[f32; 4]) -> Result<RgbImage> {
     let [x, y, w, h] = *bbox;
 
     ensure!(
-        bbox.iter().all(|v| v.is_finite())
-            && w > 0.0 && h > 0.0,
+        bbox.iter().all(|v| v.is_finite()) && w > 0.0 && h > 0.0,
         "Invalid bounding box"
     );
 
@@ -36,13 +32,7 @@ pub fn create_thumbnail(
         .round()
         .clamp(0.0, (ih - side) as f32) as u32;
 
-    let cropped = imageops::crop_imm(
-        image,
-        left,
-        top,
-        side,
-        side,
-    ).to_image();
+    let cropped = imageops::crop_imm(image, left, top, side, side).to_image();
 
     Ok(imageops::resize(
         &cropped,

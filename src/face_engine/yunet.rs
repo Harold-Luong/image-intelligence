@@ -83,6 +83,17 @@ impl YuNet {
             nms_iou.is_finite() && (0.0..=1.0).contains(&nms_iou),
             "Invalid NMS IoU"
         );
+        let candidates = self.candidates(image, threshold, max_side)?;
+        Ok(filter_candidates(candidates, threshold, nms_iou))
+    }
+
+    /// Complete decoded candidates in model traversal order, before top-K and NMS.
+    pub fn candidates(
+        &mut self,
+        image: &image::RgbImage,
+        threshold: f32,
+        max_side: u32,
+    ) -> Result<Vec<FaceDetection>> {
         anyhow::ensure!(
             threshold.is_finite() && (0.0..=1.0).contains(&threshold),
             "Invalid threshold"
@@ -209,25 +220,34 @@ impl YuNet {
             }
         }
 
-        // Highest confidence first.
-        faces.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
-
-        faces.truncate(5000);
-
-        // Non-Maximum Suppression.
-        let mut selected: Vec<FaceDetection> = Vec::new();
-
-        for face in faces {
-            if selected
-                .iter()
-                .all(|f| bbox_iou(&face.bbox, &f.bbox) <= nms_iou)
-            {
-                selected.push(face);
-            }
-        }
-
-        Ok(selected)
+        Ok(faces)
     }
+}
+
+/// Stable sorting preserves candidate ordinal for equal scores.
+pub fn filter_candidates(
+    mut faces: Vec<FaceDetection>,
+    threshold: f32,
+    nms_iou: f32,
+) -> Vec<FaceDetection> {
+    faces.retain(|f| f.confidence >= threshold);
+    faces.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+    faces.truncate(5000);
+    suppress(faces, nms_iou)
+}
+
+pub fn suppress(mut faces: Vec<FaceDetection>, nms_iou: f32) -> Vec<FaceDetection> {
+    faces.sort_by(|a, b| b.confidence.total_cmp(&a.confidence));
+    let mut selected: Vec<FaceDetection> = Vec::new();
+    for face in faces {
+        if selected
+            .iter()
+            .all(|f| bbox_iou(&face.bbox, &f.bbox) <= nms_iou)
+        {
+            selected.push(face);
+        }
+    }
+    selected
 }
 
 fn bbox_iou(a: &[f32; 4], b: &[f32; 4]) -> f32 {

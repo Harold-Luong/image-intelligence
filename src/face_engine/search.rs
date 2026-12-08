@@ -167,6 +167,10 @@ impl FaceSession {
             .map(|f| (f.id.clone(), self.embeddings[&f.id].clone()))
             .collect();
         let library = self.library.as_ref().unwrap();
+        ensure!(
+            library.vectors.is_empty() || library.embedding_model_key == self.recognizer_key,
+            "Mô hình SFace đã thay đổi; hãy cập nhật thư viện"
+        );
         let (images, compared_faces) = rank_images(
             &library.result.faces,
             &library.vectors,

@@ -67,7 +67,7 @@ pub(crate) struct ImageFeature {
 pub struct ScanSnapshot {
     // Keep the discovered files even when AI extraction fails: exact duplicate
     // detection can still inspect those files without rediscovering the folder.
-    paths: Vec<PathBuf>,
+    pub(crate) paths: Vec<PathBuf>,
     pub(crate) features: Vec<ImageFeature>,
     pub(crate) directory: PathBuf,
     pub(crate) model_key: String,

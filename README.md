@@ -6,6 +6,8 @@ The current implementation uses DINOv2-Small to extract image embeddings and gro
 
 YuNet + SFace are integrated into the CLI and desktop for face detection, alignment, comparison and folder-wide face similarity grouping. Person naming and verified identity assignment are not implemented.
 
+The shared library now persists membership and indexing history in SQLite, with incremental DINOv2/YuNet/SFace processing, pause/resume/retry, paginated files and selective cache management. See the [library guide](docs/UNIFIED_LIBRARY.vi.md), [face cache guide](docs/FACE_CACHE.vi.md), and [verification and remaining work](docs/CACHE_HANDOFF.vi.md). Existing search/grouping limits remain 500 images / 2,000 faces; indexing a larger library does not remove those limits.
+
 ## Features
 
 - DINOv2-Small ONNX inference with normalized 384-dimensional embeddings.
@@ -212,7 +214,7 @@ Syntax: `face_cli detect|detect-multiscale <image> [threshold] [max_side] [outpu
 
 The CLI prints timing, face count, confidence, bounding boxes `[x, y, width, height]`, and five landmark coordinates in original-image pixels. It saves a copy with green boxes and red landmarks, including when no faces are found. Confidence is a detection score, not identity similarity; `Face #1` is an index within that run, not a person ID.
 
-The CLI also provides `align <image> [output_directory]`, `embed <image>` and `compare <image1> <image2> [threshold]`; the latter two require exactly one face per image and `models/face_recognition_sface_2021dec.onnx`. Desktop supports multiple faces, comparison and [folder grouping](docs/FACE_FOLDER_GROUPING.vi.md). A labeled identity gallery and SQLite face cache are not implemented. YuNet multi-scale varies input resolution; DINOv2 multi-scale retrieval compares spatial views.
+The CLI also provides `align <image> [output_directory]`, `embed <image>` and `compare <image1> <image2> [threshold]`; the latter two require exactly one face per image and `models/face_recognition_sface_2021dec.onnx`. Desktop supports multiple faces, comparison and [folder grouping](docs/FACE_FOLDER_GROUPING.vi.md). Persistent face caching is used by desktop and the new `scan-faces <folder> [cache_directory] [--strict]` command; `cache-status [cache_directory]` reports stored data. A labeled identity gallery is not implemented. YuNet multi-scale varies input resolution; DINOv2 multi-scale retrieval compares spatial views.
 
 See the [Vietnamese project flow](docs/PROJECT_FLOW.vi.md#81-phát-hiện-khuôn-mặt-bằng-yunet--cli) for preprocessing and SFace integration.
 
@@ -269,7 +271,7 @@ The existing Tauri Dialog plugin and asset protocol configuration should already
 2. Use **Tìm ảnh giống mẫu**, **Nhóm ảnh giống nhau**, or **Ảnh trùng lặp** with that same source. Switching tabs preserves results and does not rescan the directory.
 3. In **Nhóm ảnh giống nhau**, select the grouping threshold (initially `0.80`) and click **Nhóm ảnh**. Grouping reuses the prepared vectors without rediscovery or new inference.
 4. Use **Đổi thư mục** to replace the shared source. This clears all previous results, including duplicate cleanup candidates. Canceling the folder dialog keeps the current source.
-5. Use **Cập nhật thư mục** after adding, removing, renaming or editing files outside the app. Unchanged image content reuses the persistent cache. After restarting, prepare the folder again.
+5. Use **Cập nhật thư viện** after adding, removing, renaming or editing files outside the app. Unchanged image content reuses the persistent cache. The shared library membership and compatible cached results are restored after restarting.
 
 Duplicate detection uses the discovered file list, including files whose AI extraction failed, and performs its own content/quality checks when requested. It does not walk the directory again or use AI similarity to decide which files to remove. **So sánh ảnh** remains an independent comparison of two manually selected images.
 
@@ -343,7 +345,7 @@ These labels and defaults have not been calibrated for your dataset. Scores are 
 
 The asynchronous Tauri commands `index_image_collection` and `retrieve_similar_images` run blocking work in workers under the existing shared operation guard. `indexed_collection` exposes metadata from the same `ScanState` used by Folder Scanner. Replacing the shared source invalidates old group/search results and the duplicate cleanup session. Duplicate detection uses `ScanSnapshot::image_paths` through `scan_duplicate_paths`, without another folder walk. Duplicate cleanup clears stale views and snapshots, then the UI refreshes the shared source once. Retrieval only reads source images and writes the existing embedding cache.
 
-**Current limits.** The collection index is not persisted as a path table: after restarting, index the folder again; unchanged content reuses SQLite embeddings. Missing/changed candidates are skipped with warnings. Re-index after adding, modifying, moving or renaming files; unchanged renamed content reuses its cached vector. Candidate freshness uses path, size, creation time and modification time, with an additional content hash check for exact-copy claims. Changes that deliberately preserve metadata can evade the general freshness check; concurrent external file edits are not locked. Query bytes and model checksum are rechecked during search. DINOv2's existing center crop/global embedding can miss small details and respond to background, clothing or composition rather than subject identity. JPEG, PNG, WebP, BMP and TIFF discovery follows the existing scanner; decoder/model failures are reported. The model must remain available at the existing development path; packaging the model for distribution is unchanged.
+**Current limits.** Shared library membership is persisted in SQLite and compatible cached results are restored after restarting. Missing/changed candidates are skipped with warnings. Update the library after adding, modifying, moving or renaming files; unchanged renamed content reuses its cached vector. Candidate freshness uses file metadata, with an additional content hash check for exact-copy claims. Strict indexing rechecks SHA-256; fast indexing can miss edits that preserve size and modification time. Concurrent external file edits are not locked. Query bytes and model checksum are rechecked during search. DINOv2's existing center crop/global embedding can miss small details and respond to background, clothing or composition rather than subject identity. JPEG, PNG, WebP, BMP and TIFF discovery follows the existing scanner; decoder/model failures are reported. Models must remain available; production model packaging has not been verified. See the [library guide](docs/UNIFIED_LIBRARY.vi.md) for indexing and management limits.
 
 See [retrieval evaluation and measured results](docs/RETRIEVAL_EVALUATION.md) for reproducible tests and the remaining accuracy scenarios.
 

@@ -340,7 +340,7 @@ Tiền xử lý dùng bộ lọc Triangle, đổi RGB sang BGR và bố trí ten
 
 Chế độ nhiều kích thước lấy các mức trong `[320, 640, 1280]` không vượt `max_side`, thêm chính `max_side`, rồi bỏ mức trùng. Engine giới hạn theo kích thước ảnh gốc để tránh suy luận lặp ở cùng độ phân giải; gộp kết quả và chạy NMS toàn cục với cùng ngưỡng IoU `0.3`. **Multi-scale YuNet thay đổi độ phân giải đầu vào**, còn multi-scale DINOv2 ở mục 5 lấy các vùng ảnh khác nhau.
 
-Confidence không phải điểm cùng danh tính. `Face #1`, `Face #2` chỉ đánh số kết quả trong lượt chạy, không phải ID ổn định của người/nhân vật. CLI còn hỗ trợ `align`, `embed` và `compare`; chưa có tracking hoặc kho danh tính. Desktop cho phép dùng đường dẫn thư mục chung nhưng giữ kết quả khuôn mặt riêng trong phiên, chưa dùng cache SQLite của DINOv2.
+Confidence không phải điểm cùng danh tính. `Face #1`, `Face #2` chỉ đánh số kết quả trong lượt chạy, không phải ID ổn định của người/nhân vật. CLI còn hỗ trợ `align`, `embed` và `compare`; chưa có tracking hoặc kho danh tính. Desktop giữ snapshot khuôn mặt riêng trong phiên nhưng đã lưu candidate/kết quả YuNet và vector SFace trong các bảng riêng của `embeddings.db`, cùng file database với DINOv2. Xem [cache và quét mặt tăng dần](FACE_CACHE.vi.md), lệnh mới `scan-faces` và [handoff](CACHE_HANDOFF.vi.md).
 
 ### 8.2. YuNet + SFace: so sánh và nhóm khuôn mặt
 

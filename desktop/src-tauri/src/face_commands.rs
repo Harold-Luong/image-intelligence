@@ -12,7 +12,7 @@ use std::{
 use tauri::{AppHandle, Manager, State, ipc::Channel};
 
 #[derive(Default)]
-pub struct FaceState(Arc<Mutex<Option<FaceSession>>>);
+pub struct FaceState(pub(crate) Arc<Mutex<Option<FaceSession>>>);
 
 #[tauri::command]
 pub async fn scan_face_library(
@@ -31,16 +31,27 @@ pub async fn scan_face_library(
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
         let mut slot = state.lock().map_err(|e| e.to_string())?;
-        let result = session(&mut slot, &app)?
-            .scan_face_library(
-                &PathBuf::from(directory),
+        let directory = PathBuf::from(directory);
+        let paths = crate::library_commands::store(&app)?
+            .paths_for(&directory)
+            .map_err(|e| e.to_string())?;
+        let session = session(&mut slot, &app)?;
+        let progress = |p| {
+            let _ = on_progress.send(p);
+        };
+        let result = match paths {
+            Some(paths) => session.scan_indexed_paths(
+                &directory,
+                paths,
                 config,
+                None,
+                false,
                 &request.token,
-                |progress| {
-                    let _ = on_progress.send(progress);
-                },
-            )
-            .map_err(|e| format!("{e:#}"))?;
+                progress,
+            ),
+            None => session.scan_face_library(&directory, config, &request.token, progress),
+        }
+        .map_err(|e| format!("{e:#}"))?;
         authorize_folder_previews(&app, &result)?;
         Ok(result)
     })
@@ -52,14 +63,38 @@ pub async fn scan_face_library(
 pub async fn face_library_snapshot(
     app: AppHandle,
     state: State<'_, FaceState>,
+    operations: State<'_, OperationState>,
 ) -> Result<Option<FaceFolderResult>, String> {
+    let operation = operations.begin()?;
     let state = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
-        let result = state
-            .lock()
-            .map_err(|e| e.to_string())?
-            .as_ref()
-            .and_then(FaceSession::face_library_snapshot);
+        let _operation = operation;
+        let mut slot = state.lock().map_err(|e| e.to_string())?;
+        let mut result = slot.as_ref().and_then(FaceSession::face_library_snapshot);
+        if result.is_none() {
+            let store = crate::library_commands::store(&app)?;
+            if let Some(active) = store.active().map_err(|e| e.to_string())? {
+                if active.total <= 500 && active.config.mode != "visual" {
+                    let paths = store
+                        .paths_for(&active.directory)
+                        .map_err(|e| e.to_string())?
+                        .unwrap_or_default();
+                    result = Some(
+                        session(&mut slot, &app)?
+                            .scan_indexed_paths(
+                                &active.directory,
+                                paths,
+                                active.config.face,
+                                None,
+                                true,
+                                &Default::default(),
+                                |_| {},
+                            )
+                            .map_err(|e| e.to_string())?,
+                    );
+                }
+            }
+        }
         if let Some(ref result) = result {
             authorize_folder_previews(&app, result)?;
         }
@@ -135,17 +170,29 @@ pub async fn scan_face_folder(
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
         let mut slot = state.lock().map_err(|e| e.to_string())?;
-        let result = session(&mut slot, &app)?
-            .scan_face_folder(
-                &PathBuf::from(directory),
+        let directory = PathBuf::from(directory);
+        let paths = crate::library_commands::store(&app)?
+            .paths_for(&directory)
+            .map_err(|e| e.to_string())?;
+        let session = session(&mut slot, &app)?;
+        let progress = |p| {
+            let _ = on_progress.send(p);
+        };
+        let result = match paths {
+            Some(paths) => session.scan_indexed_paths(
+                &directory,
+                paths,
                 config,
-                threshold,
+                Some(threshold),
+                false,
                 &request.token,
-                |progress| {
-                    let _ = on_progress.send(progress);
-                },
-            )
-            .map_err(|e| format!("{e:#}"))?;
+                progress,
+            ),
+            None => {
+                session.scan_face_folder(&directory, config, threshold, &request.token, progress)
+            }
+        }
+        .map_err(|e| format!("{e:#}"))?;
         authorize_folder_previews(&app, &result)?;
         Ok(result)
     })
@@ -217,13 +264,18 @@ fn session<'a>(
             .duration_since(UNIX_EPOCH)
             .map_err(|e| e.to_string())?
             .as_nanos();
-        let root = app
-            .path()
-            .app_local_data_dir()
+        let root = crate::storage_paths::local(&app)
             .map_err(|e| e.to_string())?
             .join("faces/sessions")
             .join(format!("{}-{nonce}", std::process::id()));
-        *slot = Some(FaceSession::new(models, root).map_err(|e| e.to_string())?);
+        let data = crate::storage_paths::data(&app).map_err(|e| e.to_string())?;
+        let artifacts = crate::storage_paths::local(&app)
+            .map_err(|e| e.to_string())?
+            .join("faces/cache-v1");
+        *slot = Some(
+            FaceSession::persistent(models, root, &data.join("embeddings.db"), &artifacts)
+                .map_err(|e| e.to_string())?,
+        );
     }
     Ok(slot.as_mut().unwrap())
 }
@@ -377,6 +429,40 @@ pub async fn release_face_processing(
         if let Some(service) = state.lock().map_err(|e| e.to_string())?.as_mut() {
             service.release(&processing_id).map_err(|e| e.to_string())?;
         }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn face_cache_status(
+    app: AppHandle,
+    state: State<'_, FaceState>,
+) -> Result<Option<dinov2_engine::face_engine::cache::CacheStatus>, String> {
+    let state = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut slot = state.lock().map_err(|e| e.to_string())?;
+        session(&mut slot, &app)?
+            .cache_status()
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_face_cache_verification(
+    app: AppHandle,
+    state: State<'_, FaceState>,
+    strict: bool,
+) -> Result<(), String> {
+    let state = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut slot = state.lock().map_err(|e| e.to_string())?;
+        session(&mut slot, &app)?
+            .set_strict_verification(strict)
+            .map_err(|e| e.to_string())?;
         Ok(())
     })
     .await

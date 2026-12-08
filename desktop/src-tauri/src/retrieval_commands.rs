@@ -70,7 +70,7 @@ pub async fn retrieve_reference_images(
         .map_err(|e| e.to_string())?
         .clone()
         .ok_or_else(|| "Chưa có bộ ảnh".to_string())?;
-    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let data = crate::storage_paths::data(&app).map_err(|e| e.to_string())?;
     let memory = Arc::clone(&memory.0);
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
@@ -177,7 +177,7 @@ pub async fn index_image_collection(
 ) -> Result<CollectionInfo, String> {
     let operation = operations.begin()?;
     duplicates.invalidate()?;
-    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let data = crate::storage_paths::data(&app).map_err(|e| e.to_string())?;
     let state = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
@@ -218,7 +218,7 @@ pub async fn retrieve_similar_images(
         .map_err(|e| e.to_string())?
         .clone()
         .ok_or("Chưa có bộ ảnh. Hãy lập chỉ mục hoặc quét thư mục trước.")?;
-    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let data = crate::storage_paths::data(&app).map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
         let model =
@@ -256,7 +256,7 @@ pub async fn retrieve_multiscale_images(
         .map_err(|e| e.to_string())?
         .clone()
         .ok_or("Chưa có bộ ảnh")?;
-    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let data = crate::storage_paths::data(&app).map_err(|e| e.to_string())?;
     let memory = Arc::clone(&memory.0);
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;
@@ -296,7 +296,7 @@ pub async fn prepare_multiscale_collection(
         .map_err(|e| e.to_string())?
         .clone()
         .ok_or("Chưa có bộ ảnh")?;
-    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let data = crate::storage_paths::data(&app).map_err(|e| e.to_string())?;
     let memory = Arc::clone(&memory.0);
     tauri::async_runtime::spawn_blocking(move || {
         let _operation = operation;

@@ -1,8 +1,7 @@
 //! Folder face grouping. Original images are read-only; embeddings/scores live in this session.
 use super::{
     processing::{FaceConfig, FaceSession},
-    sface::{FACE_EMBEDDING_SIZE, SFace},
-    yunet::YuNet,
+    sface::FACE_EMBEDDING_SIZE,
 };
 use crate::search_control::SearchCancellation;
 use anyhow::{Context, Result, ensure};
@@ -74,6 +73,7 @@ pub struct FaceFolderResult {
     pub grouping_elapsed_ms: u128,
 }
 pub(super) struct FaceFolderSnapshot {
+    pub(super) embedding_model_key: String,
     pub processing_ids: Vec<String>,
     pub(super) result: FaceFolderResult,
     pub(super) vectors: Vec<Vec<f32>>,
@@ -92,6 +92,7 @@ fn validate_threshold(threshold: f32) -> Result<()> {
 fn discover(
     directory: &Path,
     excluded_root: &Path,
+    persistent_root: Option<&Path>,
     cancel: &SearchCancellation,
     on_progress: &impl Fn(FolderProgress),
 ) -> Result<(Vec<PathBuf>, Vec<FolderIssue>)> {
@@ -100,7 +101,10 @@ fn discover(
     for entry in WalkDir::new(directory)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|e| !e.path().starts_with(excluded_root))
+        .filter_entry(|e| {
+            !e.path().starts_with(excluded_root)
+                && !persistent_root.is_some_and(|root| e.path().starts_with(root))
+        })
     {
         cancel.check()?;
         let entry = match entry {
@@ -275,7 +279,15 @@ impl FaceSession {
         cancel: &SearchCancellation,
         on_progress: impl Fn(FolderProgress),
     ) -> Result<FaceFolderResult> {
-        self.scan_faces(directory, config, threshold, false, cancel, on_progress)
+        self.scan_faces(
+            directory,
+            None,
+            config,
+            threshold,
+            false,
+            cancel,
+            on_progress,
+        )
     }
 
     /// A separate snapshot for reference searches; no all-pairs grouping cost.
@@ -286,12 +298,39 @@ impl FaceSession {
         cancel: &SearchCancellation,
         on_progress: impl Fn(FolderProgress),
     ) -> Result<FaceFolderResult> {
-        self.scan_faces(directory, config, 0.5, true, cancel, on_progress)
+        self.scan_faces(directory, None, config, 0.5, true, cancel, on_progress)
+    }
+
+    /// Use durable membership instead of walking the folder again. Startup can forbid inference.
+    pub fn scan_indexed_paths(
+        &mut self,
+        directory: &Path,
+        paths: Vec<PathBuf>,
+        config: FaceConfig,
+        grouping_threshold: Option<f32>,
+        cache_only: bool,
+        cancel: &SearchCancellation,
+        on_progress: impl Fn(FolderProgress),
+    ) -> Result<FaceFolderResult> {
+        let previous = self.inference_allowed;
+        self.inference_allowed = !cache_only;
+        let outcome = self.scan_faces(
+            directory,
+            Some(paths),
+            config,
+            grouping_threshold.unwrap_or(0.5),
+            grouping_threshold.is_none(),
+            cancel,
+            on_progress,
+        );
+        self.inference_allowed = previous;
+        outcome
     }
 
     fn scan_faces(
         &mut self,
         directory: &Path,
+        indexed_paths: Option<Vec<PathBuf>>,
         config: FaceConfig,
         threshold: f32,
         library: bool,
@@ -306,7 +345,25 @@ impl FaceSession {
             .canonicalize()
             .context("Không tìm thấy thư mục ảnh")?;
         ensure!(directory.is_dir(), "Đường dẫn phải là thư mục");
-        let (paths, issues) = discover(&directory, &self.root, cancel, &on_progress)?;
+        let (paths, issues) = if let Some(paths) = indexed_paths {
+            ensure!(
+                paths.len() <= MAX_FOLDER_IMAGES,
+                "Tính năng này chỉ hỗ trợ 500 ảnh"
+            );
+            ensure!(
+                paths.iter().all(|p| p.starts_with(&directory)),
+                "Ảnh nằm ngoài thư viện"
+            );
+            (paths, Vec::new())
+        } else {
+            discover(
+                &directory,
+                &self.root,
+                self.cache.as_ref().map(|c| c.root.as_path()),
+                cancel,
+                &on_progress,
+            )?
+        };
         self.sequence += 1;
         let mut result = FaceFolderResult {
             scan_id: format!("folder-{}", self.sequence),
@@ -326,36 +383,8 @@ impl FaceSession {
             scan_elapsed_ms: 0,
             grouping_elapsed_ms: 0,
         };
-        if !paths.is_empty() {
-            on_progress(FolderProgress {
-                phase: "loading_models".into(),
-                processed: 0,
-                total: paths.len(),
-                faces: 0,
-                failed: 0,
-                current_path: None,
-            });
-            cancel.check()?;
-            if self.detector.is_none() {
-                self.detector = Some(
-                    YuNet::new(
-                        self.model_directory
-                            .join("face_detection_yunet_2026may.onnx"),
-                    )
-                    .context("Không nạp được YuNet")?,
-                );
-            }
-            if self.recognizer.is_none() {
-                self.recognizer = Some(
-                    SFace::new(
-                        self.model_directory
-                            .join("face_recognition_sface_2021dec.onnx"),
-                    )
-                    .context("Không nạp được SFace")?,
-                );
-            }
-        }
         let mut processing_ids = Vec::new();
+        let mut embedding_model_key = String::new();
         let outcome = (|| -> Result<(Vec<f32>, Vec<Vec<f32>>)> {
             let mut vectors = Vec::new();
             for (index, path) in paths.iter().enumerate() {
@@ -368,19 +397,18 @@ impl FaceSession {
                     failed: result.failed_images,
                     current_path: Some(path.clone()),
                 });
-                let image_result =
-                    match self.process_image(path, config.clone(), cancel, |_| {}) {
-                        Ok(image) => image,
-                        Err(e) => {
-                            cancel.check()?;
-                            result.failed_images += 1;
-                            result.issues.push(FolderIssue {
-                                path: path.clone(),
-                                message: format!("{e:#}"),
-                            });
-                            continue;
-                        }
-                    };
+                let image_result = match self.process_image(path, config.clone(), cancel, |_| {}) {
+                    Ok(image) => image,
+                    Err(e) => {
+                        cancel.check()?;
+                        result.failed_images += 1;
+                        result.issues.push(FolderIssue {
+                            path: path.clone(),
+                            message: format!("{e:#}"),
+                        });
+                        continue;
+                    }
+                };
                 processing_ids.push(image_result.id.clone());
                 result.processed_images += 1;
                 if image_result.faces.is_empty() {
@@ -390,6 +418,9 @@ impl FaceSession {
                 }
                 for face in image_result.faces {
                     cancel.check()?;
+                    if face.excluded && face.error.is_none() {
+                        continue;
+                    }
                     let embedded = (|| -> Result<(PathBuf, PathBuf, Vec<f32>)> {
                         ensure!(
                             face.error.is_none(),
@@ -398,11 +429,14 @@ impl FaceSession {
                         );
                         let aligned = face.aligned_path.as_ref().context("Thiếu ảnh căn chỉnh")?;
                         let thumbnail = face.thumbnail_path.as_ref().context("Thiếu thumbnail")?;
-                        let vector = self
-                            .recognizer
-                            .as_mut()
-                            .unwrap()
-                            .embed(&image::open(aligned)?.into_rgb8())?;
+                        let vector = self.embedding_for(&face)?;
+                        if embedding_model_key.is_empty() {
+                            embedding_model_key = self.recognizer_key.clone();
+                        }
+                        ensure!(
+                            embedding_model_key == self.recognizer_key,
+                            "SFace changed during scan; retry"
+                        );
                         Ok((aligned.clone(), thumbnail.clone(), vector))
                     })();
                     match embedded {
@@ -437,6 +471,12 @@ impl FaceSession {
                 }
             }
             let n = vectors.len();
+            if n > 0 {
+                ensure!(
+                    self.embedding_model_key()? == embedding_model_key,
+                    "SFace changed during scan; retry"
+                );
+            }
             if library {
                 cancel.check()?;
                 result.scan_elapsed_ms = start.elapsed().as_millis();
@@ -503,6 +543,7 @@ impl FaceSession {
             }
         }
         let snapshot = Some(FaceFolderSnapshot {
+            embedding_model_key,
             processing_ids,
             result: result.clone(),
             scores,
@@ -523,6 +564,17 @@ impl FaceSession {
         excluded_ids: Vec<String>,
         cancel: &SearchCancellation,
     ) -> Result<FaceFolderResult> {
+        if self
+            .folder
+            .as_ref()
+            .is_some_and(|s| !s.result.faces.is_empty())
+        {
+            let current = self.embedding_model_key()?;
+            ensure!(
+                self.folder.as_ref().unwrap().embedding_model_key == current,
+                "Mô hình SFace đã thay đổi; hãy cập nhật thư viện"
+            );
+        }
         let snapshot = self
             .folder
             .as_mut()
@@ -745,6 +797,7 @@ mod tests {
         let (paths, issues) = discover(
             temp.path(),
             &temp.path().join("generated"),
+            None,
             &SearchCancellation::default(),
             &|_| {},
         )

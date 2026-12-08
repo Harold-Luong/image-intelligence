@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { Channel, invoke } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
-import type { CollectionInfo, LibraryProgress } from './library';
+import { computed, nextTick, ref } from "vue";
+import type { CollectionInfo } from './library';
+import LibraryPanel from './components/LibraryPanel.vue';
 import AppIcon from "./components/AppIcon.vue";
 import FolderScanner from "./components/FolderScanner.vue";
 import ImageCompare from "./components/ImageCompare.vue";
@@ -13,63 +12,24 @@ import "./styles.css";
 const activeView = ref<"scan" | "compare" | "duplicates" | "retrieval" | "faces">("scan");
 const featureBusy = ref(false);
 const libraryBusy = ref(true);
+const libraryReady = ref(false);
 const busy = computed(() => featureBusy.value || libraryBusy.value);
 const collection = ref<CollectionInfo | null>(null);
 const directory = ref('');
-const libraryError = ref('');
-const libraryNotice = ref('');
-const progress = ref<LibraryProgress>({ phase: '', processed: 0, total: 0, failed: 0 });
 const libraryVersion = ref(0);
 const collectionVersion = ref(0);
+const libraryPanel = ref<InstanceType<typeof LibraryPanel>>();
 const viewNames = { scan: 'Nhóm ảnh giống nhau', compare: 'So sánh ảnh', duplicates: 'Ảnh trùng lặp', retrieval: 'Tìm ảnh giống mẫu', faces: 'Khuôn mặt' };
-const libraryPhase = computed(() => ({ scanning: 'Đang tìm ảnh trong thư mục', loading_cache: 'Đang đọc dữ liệu đã lưu', loading_model: 'Đang chuẩn bị bộ phân tích', inference: 'Đang phân tích ảnh' }[progress.value.phase] || 'Đang chuẩn bị thư mục ảnh'));
-
-onMounted(async () => {
-    try {
-        collection.value = await invoke<CollectionInfo | null>('indexed_collection');
-        directory.value = collection.value?.directory || '';
-    } catch (e) { libraryError.value = String(e); }
-    finally { libraryBusy.value = false; }
-});
-
-async function prepareLibrary(path: string) {
-    libraryBusy.value = true;
-    directory.value = path;
-    collection.value = null;
+function current(value: { library: { directory: string } | null; collection: CollectionInfo | null }) {
+    collection.value = value.collection;
+    directory.value = value.library?.directory || '';
     collectionVersion.value++;
-    libraryError.value = ''; libraryNotice.value = '';
-    progress.value = { phase: 'scanning', processed: 0, total: 0, failed: 0 };
-    const onProgress = new Channel<LibraryProgress>();
-    onProgress.onmessage = value => { progress.value = value; };
-    try {
-        collection.value = await invoke<CollectionInfo>('index_image_collection', { directory: path, onProgress });
-        directory.value = collection.value.directory;
-    } catch (e) { libraryError.value = String(e); }
-    finally { libraryBusy.value = false; }
+    libraryReady.value = true;
 }
-
-async function selectLibrary() {
-    if (busy.value) return;
-    libraryBusy.value = true;
-    try {
-        const selected = await open({ directory: true, multiple: false, recursive: true });
-        if (typeof selected === 'string') await prepareLibrary(selected);
-    } catch (e) { libraryError.value = String(e); }
-    finally { libraryBusy.value = false; }
-}
-
-function refreshLibrary() {
-    if (!busy.value && directory.value) void prepareLibrary(directory.value);
-}
-
 async function afterCleanup() {
     libraryVersion.value++;
-    // Cleanup invalidates the backend snapshot even on a partial failure.
-    // Refresh the shared source once so every feature sees the remaining files.
-    if (directory.value) {
-        await prepareLibrary(directory.value);
-        if (collection.value) libraryNotice.value = 'Đã cập nhật thư mục sau khi dọn ảnh. Các chức năng dùng danh sách ảnh còn lại.';
-    }
+    await nextTick();
+    await libraryPanel.value?.refresh();
 }
 </script>
 
@@ -116,30 +76,9 @@ async function afterCleanup() {
                 <span class="local-badge"><span class="status-dot"></span> Xử lý cục bộ</span>
             </header>
             <main>
-                <section v-show="activeView !== 'compare' && activeView !== 'faces'" class="shared-library" aria-labelledby="library-heading" :aria-busy="libraryBusy">
-                    <div class="panel shared-library-panel">
-                        <div class="shared-library-description">
-                            <h2 id="library-heading">Thư mục ảnh dùng chung</h2>
-                            <p class="selected-path">{{ directory || 'Chọn và quét thư mục một lần để tìm ảnh, nhóm ảnh và kiểm tra ảnh trùng.' }}</p>
-                            <p v-if="collection" class="field-note" role="status">Đã quét {{ collection.total_images }} ảnh · {{ collection.indexed_images }} ảnh sẵn sàng tìm kiếm và phân nhóm.<template v-if="collection.failed"> {{ collection.failed }} ảnh chưa phân tích được; vẫn có thể kiểm tra bản sao của các tệp này.</template></p>
-                            <p class="field-note">Bao gồm thư mục con · Tối đa 500 ảnh. Khi thêm hoặc sửa ảnh bên ngoài ứng dụng, nhấn Cập nhật thư mục.</p>
-                        </div>
-                        <div class="shared-library-actions">
-                            <button class="button primary" :disabled="busy" @click="selectLibrary"><AppIcon name="folder" />{{ directory ? 'Đổi thư mục' : 'Chọn và quét thư mục' }}</button>
-                            <button v-if="directory" class="button secondary" :disabled="busy" @click="refreshLibrary">{{ collection ? 'Cập nhật thư mục' : 'Quét lại thư mục' }}</button>
-                        </div>
-                    </div>
-                    <div v-if="libraryBusy" class="notice-banner" role="status">
-                        {{ libraryPhase }}<template v-if="progress.total"> · {{ progress.processed }} / {{ progress.total }} ảnh</template>
-                        <progress v-if="progress.total" :value="progress.processed" :max="progress.total" aria-label="Tiến độ quét thư mục dùng chung" />
-                        <progress v-else aria-label="Đang chuẩn bị thư mục dùng chung" />
-                    </div>
-                    <p v-if="libraryError" class="error-banner" role="alert">Không thể chuẩn bị thư mục: {{ libraryError }}. Bạn có thể quét lại hoặc chọn thư mục khác.</p>
-                    <p v-if="libraryNotice" class="notice-banner" role="status">{{ libraryNotice }}</p>
-                    <details v-if="collection?.warnings.length" class="panel warnings"><summary>{{ collection.warnings.length }} lưu ý khi quét thư mục</summary><p v-for="(warning, index) in collection.warnings" :key="index">{{ warning }}</p></details>
-                </section>
+                <LibraryPanel ref="libraryPanel" :busy="featureBusy" @current="current" @busy-change="libraryBusy = $event" @changed="libraryVersion++" />
                 <div :inert="libraryBusy">
-                    <FaceIntelligence v-show="activeView === 'faces'" :active="activeView === 'faces'" :shared-directory="directory" @busy-change="featureBusy = $event" />
+                    <FaceIntelligence v-if="libraryReady" :key="libraryVersion" v-show="activeView === 'faces'" :active="activeView === 'faces'" :shared-directory="directory" @busy-change="featureBusy = $event" />
                     <FolderScanner v-show="activeView === 'scan'" :collection="collection" :collection-version="collectionVersion" @busy-change="featureBusy = $event" />
                     <ImageRetrieval v-show="activeView === 'retrieval'" :collection="collection" :library-version="libraryVersion" :collection-version="collectionVersion" @busy-change="featureBusy = $event" />
                     <ImageCompare v-show="activeView === 'compare'" :library-version="libraryVersion" @busy-change="featureBusy = $event" />

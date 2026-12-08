@@ -1,4 +1,4 @@
-﻿use anyhow::{Result, ensure};
+use anyhow::{Result, ensure};
 use image::{Rgb, RgbImage};
 
 pub const FACE_SIZE: u32 = 112;
@@ -11,10 +11,7 @@ const TEMPLATE: [[f64; 2]; 5] = [
     [70.7299, 92.2041],
 ];
 
-pub fn align_face(
-    image: &RgbImage,
-    landmarks: &[[f32; 2]; 5],
-) -> Result<RgbImage> {
+pub fn align_face(image: &RgbImage, landmarks: &[[f32; 2]; 5]) -> Result<RgbImage> {
     ensure!(
         landmarks.iter().flatten().all(|v| v.is_finite()),
         "Invalid face landmarks"
@@ -47,21 +44,14 @@ pub fn align_face(
         b += x * v - y * u;
     }
 
-    ensure!(
-        denominator > 1e-8,
-        "Degenerate face landmarks"
-    );
+    ensure!(denominator > 1e-8, "Degenerate face landmarks");
 
     a /= denominator;
     b /= denominator;
 
-    let tx = dst_mean[0]
-        - a * src_mean[0]
-        + b * src_mean[1];
+    let tx = dst_mean[0] - a * src_mean[0] + b * src_mean[1];
 
-    let ty = dst_mean[1]
-        - b * src_mean[0]
-        - a * src_mean[1];
+    let ty = dst_mean[1] - b * src_mean[0] - a * src_mean[1];
 
     let determinant = a * a + b * b;
 
@@ -70,10 +60,7 @@ pub fn align_face(
         "Invalid alignment transform"
     );
 
-    let mut output = RgbImage::new(
-        FACE_SIZE,
-        FACE_SIZE,
-    );
+    let mut output = RgbImage::new(FACE_SIZE, FACE_SIZE);
 
     // Inverse mapping from aligned image to source image.
     for y in 0..FACE_SIZE {
@@ -84,22 +71,14 @@ pub fn align_face(
             let sx = (a * dx + b * dy) / determinant;
             let sy = (-b * dx + a * dy) / determinant;
 
-            output.put_pixel(
-                x,
-                y,
-                sample_bilinear(image, sx, sy),
-            );
+            output.put_pixel(x, y, sample_bilinear(image, sx, sy));
         }
     }
 
     Ok(output)
 }
 
-fn sample_bilinear(
-    image: &RgbImage,
-    x: f64,
-    y: f64,
-) -> Rgb<u8> {
+fn sample_bilinear(image: &RgbImage, x: f64, y: f64) -> Rgb<u8> {
     let x0 = x.floor() as i64;
     let y0 = y.floor() as i64;
 
@@ -114,8 +93,7 @@ fn sample_bilinear(
         let p01 = get_channel(image, x0, y0 + 1, c);
         let p11 = get_channel(image, x0 + 1, y0 + 1, c);
 
-        let value =
-            p00 * (1.0 - fx) * (1.0 - fy)
+        let value = p00 * (1.0 - fx) * (1.0 - fy)
             + p10 * fx * (1.0 - fy)
             + p01 * (1.0 - fx) * fy
             + p11 * fx * fy;
@@ -126,16 +104,8 @@ fn sample_bilinear(
     Rgb(result)
 }
 
-fn get_channel(
-    image: &RgbImage,
-    x: i64,
-    y: i64,
-    channel: usize,
-) -> f64 {
-    if x < 0 || y < 0
-        || x >= image.width() as i64
-        || y >= image.height() as i64
-    {
+fn get_channel(image: &RgbImage, x: i64, y: i64, channel: usize) -> f64 {
+    if x < 0 || y < 0 || x >= image.width() as i64 || y >= image.height() as i64 {
         return 0.0;
     }
 

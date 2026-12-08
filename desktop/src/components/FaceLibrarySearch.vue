@@ -39,7 +39,7 @@ const canSearch = computed(() => !loading.value && !busy.value && !!reference.va
 const resultPending = computed(() => !!result.value && (referencePending.value || libraryPending.value || result.value.query_id !== reference.value?.id || result.value.scan_id !== library.value?.scan_id || result.value.threshold !== threshold.value || result.value.exclude_query_image !== excludeQuery.value || [...result.value.query_face_ids].sort().join('|') !== [...queryIds.value].sort().join('|')));
 const pages = computed(() => Math.max(1, Math.ceil((result.value?.images.length || 0) / 24)));
 const images = computed(() => result.value?.images.slice((page.value-1)*24, page.value*24) || []);
-watch(busy, value => emit('busy-change', value), { flush: 'sync' });
+watch(() => busy.value || loading.value, value => emit('busy-change', value), { flush: 'sync', immediate: true });
 watch(selectedImage, async value => { showMatches.value=false; if (value) { await nextTick(); dialog.value?.showModal(); } });
 onMounted(async () => {
     try {
@@ -134,8 +134,8 @@ async function cancel() {
             <article class="panel face-image-panel">
                 <h2>2. Chọn thư viện và tìm ảnh</h2>
                 <label for="face-search-directory" class="field-note">Thư mục ảnh — bao gồm thư mục con</label>
-                <input id="face-search-directory" v-model="directory" class="face-search-path" :disabled="busy || loading" placeholder="Chọn hoặc dán đường dẫn thư mục ảnh" />
-                <div class="face-actions"><button class="button secondary" :disabled="busy || loading" @click="pickDirectory"><AppIcon name="folder" />Chọn thư viện</button><button v-if="props.sharedDirectory" class="button secondary" :disabled="busy || loading" @click="directory=props.sharedDirectory">Dùng thư mục chung</button></div>
+                <input id="face-search-directory" v-model="directory" class="face-search-path" :disabled="busy || loading || !!props.sharedDirectory" placeholder="Chọn thư viện ảnh dùng chung ở phía trên" />
+                <div v-if="!props.sharedDirectory" class="face-actions"><button class="button secondary" :disabled="busy || loading" @click="pickDirectory"><AppIcon name="folder" />Chọn thư viện</button></div>
                 <div class="threshold-value"><label for="face-search-threshold">Mức giống nhau tối thiểu</label><output>{{ threshold.toFixed(3) }}</output></div>
                 <input id="face-search-threshold" v-model.number="threshold" type="range" min="0" max="1" step="0.001" :disabled="busy" aria-describedby="face-search-threshold-help" />
                 <div class="range-labels"><span>Thấp: tìm rộng hơn</span><span>Cao: phải giống hơn</span></div>
@@ -150,7 +150,7 @@ async function cancel() {
                 </details>
                 <div class="face-actions"><button class="button primary" :disabled="!canSearch" @click="search()"><AppIcon name="search" />{{ libraryPending ? 'Quét thư viện và tìm nhân vật' : 'Tìm ảnh với các mặt đã chọn' }}</button><button v-if="library && !libraryPending" class="button secondary" :disabled="!canSearch" @click="search(true)">Quét lại thư viện và tìm</button></div>
                 <p class="field-note">Đổi mức giống nhau hoặc chọn lại nhân vật rồi nhấn tìm sẽ dùng thư viện đã quét, không phân tích lại ảnh. Sau khi thêm, sửa hoặc xóa ảnh, hãy quét lại thư viện.</p>
-                <p class="field-note">Tối đa 500 ảnh / 2.000 mặt mỗi lần quét. Dữ liệu chỉ giữ trong lần mở ứng dụng này. Không sửa hoặc di chuyển ảnh gốc.</p>
+                <p class="field-note">Tối đa 500 ảnh / 2.000 mặt mỗi lần quét. Dữ liệu phân tích được lưu trên máy; lần quét sau chỉ phân tích phần thiếu hoặc thay đổi. Không sửa hoặc di chuyển ảnh gốc.</p>
             </article>
         </div>
         <p v-if="error" class="error-banner" role="alert">{{ error }}</p><p v-if="notice" class="notice-banner" role="status">{{ notice }}</p>

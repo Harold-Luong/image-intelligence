@@ -8,8 +8,9 @@ import FolderScanner from "./components/FolderScanner.vue";
 import ImageCompare from "./components/ImageCompare.vue";
 import DuplicateScanner from "./components/DuplicateScanner.vue";
 import ImageRetrieval from "./components/ImageRetrieval.vue";
+import FaceIntelligence from "./components/FaceIntelligence.vue";
 import "./styles.css";
-const activeView = ref<"scan" | "compare" | "duplicates" | "retrieval">("scan");
+const activeView = ref<"scan" | "compare" | "duplicates" | "retrieval" | "faces">("scan");
 const featureBusy = ref(false);
 const libraryBusy = ref(true);
 const busy = computed(() => featureBusy.value || libraryBusy.value);
@@ -20,7 +21,7 @@ const libraryNotice = ref('');
 const progress = ref<LibraryProgress>({ phase: '', processed: 0, total: 0, failed: 0 });
 const libraryVersion = ref(0);
 const collectionVersion = ref(0);
-const viewNames = { scan: 'Nhóm ảnh giống nhau', compare: 'So sánh ảnh', duplicates: 'Ảnh trùng lặp', retrieval: 'Tìm ảnh giống mẫu' };
+const viewNames = { scan: 'Nhóm ảnh giống nhau', compare: 'So sánh ảnh', duplicates: 'Ảnh trùng lặp', retrieval: 'Tìm ảnh giống mẫu', faces: 'Khuôn mặt' };
 const libraryPhase = computed(() => ({ scanning: 'Đang tìm ảnh trong thư mục', loading_cache: 'Đang đọc dữ liệu đã lưu', loading_model: 'Đang chuẩn bị bộ phân tích', inference: 'Đang phân tích ảnh' }[progress.value.phase] || 'Đang chuẩn bị thư mục ảnh'));
 
 onMounted(async () => {
@@ -81,6 +82,9 @@ async function afterCleanup() {
             </div>
             <p class="nav-label">CHỨC NĂNG</p>
             <nav aria-label="Chức năng chính">
+                <button :class="['nav-item', { active: activeView === 'faces' }]" :aria-pressed="activeView === 'faces'" :disabled="busy" @click="activeView = 'faces'">
+                    <AppIcon name="face" /> <span>Khuôn mặt</span>
+                </button>
                 <button :class="['nav-item', { active: activeView === 'retrieval' }]"
                     :aria-pressed="activeView === 'retrieval'" :disabled="busy" @click="activeView = 'retrieval'">
                     <AppIcon name="search" /> <span>Tìm ảnh giống mẫu</span>
@@ -102,7 +106,7 @@ async function afterCleanup() {
                 <AppIcon name="shield" /><strong>Xử lý trên máy</strong>
                 <p>Ảnh không được gửi lên dịch vụ AI đám mây.</p>
             </div>
-            <div class="engine-label"><span class="status-dot"></span> DINOv2-Small <span>384D</span></div>
+            <div class="engine-label"><span class="status-dot"></span> {{ activeView === 'faces' ? 'YuNet + SFace' : 'DINOv2-Small' }} <span>{{ activeView === 'faces' ? '128D' : '384D' }}</span></div>
         </aside>
         <div class="main-shell">
             <header class="topbar">
@@ -112,7 +116,7 @@ async function afterCleanup() {
                 <span class="local-badge"><span class="status-dot"></span> Xử lý cục bộ</span>
             </header>
             <main>
-                <section v-show="activeView !== 'compare'" class="shared-library" aria-labelledby="library-heading" :aria-busy="libraryBusy">
+                <section v-show="activeView !== 'compare' && activeView !== 'faces'" class="shared-library" aria-labelledby="library-heading" :aria-busy="libraryBusy">
                     <div class="panel shared-library-panel">
                         <div class="shared-library-description">
                             <h2 id="library-heading">Thư mục ảnh dùng chung</h2>
@@ -135,6 +139,7 @@ async function afterCleanup() {
                     <details v-if="collection?.warnings.length" class="panel warnings"><summary>{{ collection.warnings.length }} lưu ý khi quét thư mục</summary><p v-for="(warning, index) in collection.warnings" :key="index">{{ warning }}</p></details>
                 </section>
                 <div :inert="libraryBusy">
+                    <FaceIntelligence v-show="activeView === 'faces'" :active="activeView === 'faces'" :shared-directory="directory" @busy-change="featureBusy = $event" />
                     <FolderScanner v-show="activeView === 'scan'" :collection="collection" :collection-version="collectionVersion" @busy-change="featureBusy = $event" />
                     <ImageRetrieval v-show="activeView === 'retrieval'" :collection="collection" :library-version="libraryVersion" :collection-version="collectionVersion" @busy-change="featureBusy = $event" />
                     <ImageCompare v-show="activeView === 'compare'" :library-version="libraryVersion" @busy-change="featureBusy = $event" />

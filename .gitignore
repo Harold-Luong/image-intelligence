@@ -40,3 +40,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Generated face data and local databases
+/data/

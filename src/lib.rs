@@ -1,5 +1,6 @@
 pub mod duplicates;
 pub mod embedding_cache;
+pub mod face_engine;
 pub mod folder_scan;
 pub mod image_retrieval;
 pub mod model;

@@ -1,4 +1,5 @@
 mod commands;
+mod face_commands;
 mod duplicate_commands;
 mod operation_state;
 mod retrieval_commands;
@@ -12,6 +13,7 @@ fn greet(name: &str) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(face_commands::FaceState::default())
         .manage(scan_commands::ScanState::default())
         .manage(retrieval_commands::MultiScaleState::default())
         .manage(duplicate_commands::DuplicateState::default())
@@ -21,6 +23,18 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             greet,
+            face_commands::authorize_face_image,
+            face_commands::process_face_image,
+            face_commands::compare_face_sets,
+            face_commands::set_face_excluded,
+            face_commands::release_face_processing,
+            face_commands::cancel_face_operation,
+            face_commands::scan_face_folder,
+            face_commands::regroup_face_folder,
+            face_commands::face_folder_snapshot,
+            face_commands::scan_face_library,
+            face_commands::face_library_snapshot,
+            face_commands::search_face_library,
             commands::compare_images,
             scan_commands::scan_images,
             scan_commands::recluster_images,

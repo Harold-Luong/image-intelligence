@@ -1,6 +1,6 @@
 # Image Intelligence — Luồng hoạt động, tính năng và thuật toán
 
-Ngày cập nhật: **08/12/2026**. Phần desktop đối chiếu tại commit **`49812a5`**; phần YuNet đối chiếu mã nguồn CLI đang có trong working tree, chưa nằm trong commit này.
+Ngày cập nhật: **08/12/2026**. Luồng DINOv2 dựa trên commit **`49812a5`**; phần YuNet + SFace đối chiếu mã nguồn CLI và desktop hiện có trong working tree.
 
 Tài liệu mô tả những gì đã triển khai trong dự án. Các ngưỡng và trọng số dưới đây là cấu hình hiện tại, chưa phải kết luận về độ chính xác trên mọi bộ ảnh.
 
@@ -8,7 +8,7 @@ Tài liệu mô tả những gì đã triển khai trong dự án. Các ngưỡn
 
 Ứng dụng desktop xử lý ảnh trên máy tính: tìm ảnh giống mẫu, nhóm ảnh giống nhau, tìm bản trùng và so sánh hai ảnh. Luồng desktop hiện hướng tới Windows.
 
-Đã bổ sung **YuNet để phát hiện khuôn mặt cơ bản trên CLI**. Kết quả gồm vị trí khuôn mặt và 5 điểm mốc, chưa có danh tính người/nhân vật. **SFace là bước phát triển tiếp theo** để tạo đặc trưng khuôn mặt và phục vụ so khớp danh tính; chưa tích hợp vào CLI hay desktop.
+Đã tích hợp **YuNet + SFace trên CLI và desktop** để phát hiện, căn chỉnh, trích xuất đặc trưng và so sánh khuôn mặt. Desktop có thể quét cả thư mục và nhóm các ảnh có mặt tương đồng; chưa có kho mẫu gán nhãn hoặc tự xác nhận danh tính người/nhân vật. Xem [hướng dẫn nhóm khuôn mặt](FACE_FOLDER_GROUPING.vi.md).
 
 | Tính năng đã có | Người dùng thao tác | Kết quả / kỹ thuật chính |
 | --- | --- | --- |
@@ -25,6 +25,8 @@ Tài liệu mô tả những gì đã triển khai trong dự án. Các ngưỡn
 | Theo dõi và hủy tìm kiếm | Xem tiến độ, nhấn Hủy tìm kiếm | Hủy có phối hợp; giữ dữ liệu phân tích đã lưu |
 | CLI xuất CSV | Chạy công cụ `scan` | Xuất điểm từng cặp ảnh và danh sách nhóm |
 | CLI phát hiện khuôn mặt | Chạy `face_cli inspect`, `detect` hoặc `detect-multiscale` | Kiểm tra đầu ra YuNet, phát hiện khung và 5 điểm mốc, lưu ảnh đánh dấu |
+| Khuôn mặt trên desktop | Phát hiện, so sánh hoặc quét thư mục | Căn chỉnh và so sánh SFace; nhóm ảnh theo mặt, xem ảnh nguồn, loại/khôi phục và nhóm lại theo ngưỡng |
+| Tìm nhân vật bằng ảnh mẫu | Chọn ảnh mẫu và thư viện; có thể chọn riêng một/vài mặt | So sánh tất cả mặt thư viện với các mặt mẫu; không chọn mặt thì dùng tất cả, trả ảnh có ít nhất một mặt phù hợp và xếp theo điểm cao nhất |
 | Công cụ kiểm thử / đánh giá | Chạy test, script và example | Kiểm tra thứ hạng, cache, nhiều mẫu, nhiều vùng và dọn ảnh |
 
 ## 2. Flow sử dụng tổng thể
@@ -83,7 +85,7 @@ flowchart TD
 ### Dữ liệu đầu vào và mô hình
 
 - Luồng desktop duyệt JPG/JPEG, PNG, WebP, BMP, TIF/TIFF, gồm thư mục con; tối đa 500 tệp ảnh được phát hiện.
-- Mô hình trong luồng quét/tìm kiếm desktop: **DINOv2-Small**, chạy bằng **ONNX Runtime** thông qua crate Rust `ort`. YuNet thuộc luồng CLI riêng ở mục 8.1.
+- Mô hình trong luồng quét/tìm ảnh tương đồng: **DINOv2-Small**, chạy bằng **ONNX Runtime** thông qua crate Rust `ort`. Luồng khuôn mặt riêng dùng YuNet + SFace trên CLI và desktop, mô tả ở mục 8.
 - Ảnh cơ bản được đổi sang RGB, resize sao cho cạnh ngắn bằng 256 pixel, rồi cắt giữa 224 × 224 pixel bằng bộ lọc CatmullRom.
 - Giá trị RGB được chuẩn hóa theo mean `[0.485, 0.456, 0.406]`, std `[0.229, 0.224, 0.225]`; tensor có dạng `[1, 3, 224, 224]`.
 - Lấy CLS token 384 chiều từ `last_hidden_state`, sau đó chuẩn hóa L2. Vector này biểu diễn đặc trưng thị giác để so sánh.
@@ -281,7 +283,7 @@ Mã nguồn: [duplicates.rs](../src/duplicates.rs), [duplicates/visual.rs](../sr
 | Ứng dụng desktop | Tauri 2 | Hộp thoại tệp, gọi Rust qua IPC, phục vụ ảnh cục bộ |
 | Engine | Rust | Đọc ảnh, tiền xử lý, tính điểm, phân nhóm và kiểm tra bản trùng |
 | AI | DINOv2-Small, ONNX Runtime | Tạo vector 384 chiều từ ảnh hoặc vùng ảnh |
-| Phát hiện khuôn mặt trên CLI | YuNet, ONNX Runtime | Trả khung, 5 điểm mốc và confidence; chưa nhận dạng danh tính |
+| Khuôn mặt trên CLI và desktop | YuNet + SFace, ONNX Runtime | Phát hiện, căn chỉnh, đặc trưng 128 chiều, so sánh và nhóm ảnh theo mặt |
 | Lưu dữ liệu AI | SQLite, `rusqlite`, WAL | Cache bền vững theo nội dung và phiên bản mô hình |
 | Nhận diện nội dung tệp | SHA-256 | Khóa cache, bản sao y hệt và kiểm tra trước thao tác |
 | Chạy việc nặng | `spawn_blocking` | Đưa xử lý ảnh ra worker thay vì chặn luồng giao diện |
@@ -301,7 +303,7 @@ Mã nguồn: [commands.rs](../desktop/src-tauri/src/commands.rs), [operation_sta
 
 ### 8.1. Phát hiện khuôn mặt bằng YuNet — CLI
 
-Phần hiện có nằm trong [face_engine/mod.rs](../src/face_engine/mod.rs), [yunet.rs](../src/face_engine/yunet.rs) và [face_cli.rs](../src/bin/face_cli.rs). Binary `face_cli` nạp trực tiếp module `face_engine` qua đường dẫn; module chưa được export từ `src/lib.rs` hay nối vào các lệnh Tauri.
+Engine được export từ `src/lib.rs` và dùng chung cho [face_cli.rs](../src/bin/face_cli.rs) và [các lệnh Tauri](../desktop/src-tauri/src/face_commands.rs). Các module chính nằm trong [face_engine/mod.rs](../src/face_engine/mod.rs); [folder.rs](../src/face_engine/folder.rs) xử lý quét và nhóm thư mục.
 
 Chạy từ thư mục gốc dự án. Mô hình phải có tại **`models/face_detection_yunet_2026may.onnx`**, theo hằng `MODEL_PATH`; chưa có tham số CLI để đổi mô hình. Luồng này không cần mô hình DINOv2.
 
@@ -338,20 +340,24 @@ Tiền xử lý dùng bộ lọc Triangle, đổi RGB sang BGR và bố trí ten
 
 Chế độ nhiều kích thước lấy các mức trong `[320, 640, 1280]` không vượt `max_side`, thêm chính `max_side`, rồi bỏ mức trùng. Engine giới hạn theo kích thước ảnh gốc để tránh suy luận lặp ở cùng độ phân giải; gộp kết quả và chạy NMS toàn cục với cùng ngưỡng IoU `0.3`. **Multi-scale YuNet thay đổi độ phân giải đầu vào**, còn multi-scale DINOv2 ở mục 5 lấy các vùng ảnh khác nhau.
 
-Confidence không phải điểm cùng danh tính. `Face #1`, `Face #2` chỉ đánh số kết quả trong lượt chạy, không phải ID ổn định của người/nhân vật. CLI chưa có lưu embedding khuôn mặt, tracking, tìm theo danh tính hoặc tích hợp cache/thư mục chung của desktop.
+Confidence không phải điểm cùng danh tính. `Face #1`, `Face #2` chỉ đánh số kết quả trong lượt chạy, không phải ID ổn định của người/nhân vật. CLI còn hỗ trợ `align`, `embed` và `compare`; chưa có tracking hoặc kho danh tính. Desktop cho phép dùng đường dẫn thư mục chung nhưng giữ kết quả khuôn mặt riêng trong phiên, chưa dùng cache SQLite của DINOv2.
 
-### 8.2. Hướng phát triển: kết hợp YuNet và SFace để nhận dạng danh tính
+### 8.2. YuNet + SFace: so sánh và nhóm khuôn mặt
 
-Luồng dự kiến bên dưới phân biệt phần đã có và phần cần phát triển:
+Luồng hiện tại phân biệt so sánh đặc trưng với gán danh tính:
 
 | Bước | Vai trò | Trạng thái |
 | --- | --- | --- |
-| YuNet | Phát hiện khuôn mặt, bounding box và 5 điểm mốc | Đã có trên CLI |
-| Căn chỉnh khuôn mặt | Dùng điểm mốc để chuẩn bị ảnh khuôn mặt phù hợp đầu vào SFace | Chưa triển khai |
-| SFace | Trích xuất embedding khuôn mặt để phục vụ so khớp | Chưa tích hợp mô hình / suy luận |
+| YuNet | Phát hiện khuôn mặt, bounding box và 5 điểm mốc | Đã có trên CLI và desktop |
+| Căn chỉnh khuôn mặt | Dùng điểm mốc để chuẩn bị ảnh đầu vào SFace | Đã có, kích thước 112 × 112 |
+| SFace | Trích xuất embedding khuôn mặt để phục vụ so khớp | Đã có, 128 chiều chuẩn hóa L2 |
 | Kho mẫu danh tính | Lưu mẫu khuôn mặt và nhãn người/nhân vật để đối chiếu | Chưa triển khai |
-| So khớp danh tính | So sánh embedding với mẫu, áp dụng ngưỡng và trả trạng thái chưa xác định khi không đủ phù hợp | Chưa triển khai / hiệu chỉnh ngưỡng |
-| Tích hợp sản phẩm | Đưa kết quả vào tìm kiếm hoặc giao diện desktop | Chưa triển khai |
+| So sánh và nhóm | So sánh cosine và áp dụng ngưỡng | Đã có so sánh CLI/desktop và nhóm cả thư mục; ngưỡng còn cần hiệu chỉnh theo dữ liệu |
+| Tích hợp sản phẩm | Hiển thị kết quả trên desktop | Đã có phát hiện, so sánh, thư viện trong phiên và nhóm theo thư mục |
+
+Quét thư mục xử lý từng mặt, nhóm khi mọi cặp trong nhóm đạt ngưỡng để tránh gộp dây chuyền. Có thể đổi ngưỡng hoặc loại/khôi phục mặt rồi nhóm lại từ điểm đã lưu trong RAM. Xem [cách dùng, thuật toán và giới hạn](FACE_FOLDER_GROUPING.vi.md).
+
+Tab **Tìm nhân vật** dùng thư viện mặt riêng để tìm bằng ảnh mẫu. Đổi mặt mẫu hoặc mức giống nhau không cần quét lại thư viện; kết quả không bị giới hạn bởi nhóm. Không chọn riêng mặt nào sẽ tìm ảnh chứa bất kỳ nhân vật hợp lệ nào trong mẫu. Xem [luồng tìm nhân vật](FACE_SEARCH.vi.md).
 
 Mục tiêu tiếp theo là nhận dạng danh tính người/nhân vật từ khuôn mặt. Cần đánh giá riêng khả năng phát hiện và khả năng phân biệt danh tính trên tập ảnh mục tiêu, đặc biệt nếu có nhân vật minh họa/anime; chưa có kết quả để khẳng định YuNet + SFace đáp ứng các trường hợp đó. Không dùng ngưỡng phát hiện YuNet hoặc ngưỡng cosine DINOv2 làm ngưỡng danh tính mặc định cho SFace.
 
@@ -382,13 +388,13 @@ node scripts/smoke-shared-library.mjs
 
 Tham khảo [kịch bản đánh giá retrieval](RETRIEVAL_EVALUATION.md), [smoke nguồn chung](../desktop/scripts/smoke-shared-library.mjs), [công thức chỉ số đánh giá](../src/retrieval_evaluation.rs).
 
-**YuNet:** các kết quả test/benchmark ở trên thuộc luồng desktop và DINOv2, không xác nhận độ chính xác phát hiện khuôn mặt. `inspect` chỉ kiểm tra suy luận và cấu trúc đầu ra. Dùng các lệnh mục 8.1 để kiểm tra thủ công ảnh không có, có một hoặc nhiều khuôn mặt; đối chiếu khung/điểm mốc và số phát hiện sai/bỏ sót. Tài liệu này chưa ghi nhận benchmark YuNet trên dữ liệu có nhãn hoặc kết quả nhận dạng bằng SFace.
+**YuNet + SFace:** các benchmark DINOv2 ở trên không xác nhận độ chính xác khuôn mặt. Kiểm tra mới cho nhóm thư mục đạt **81 test engine**, build frontend/backend và chạy native UI/IPC/ONNX trên bộ thử 5 ảnh; xem [phạm vi kiểm chứng](FACE_FOLDER_GROUPING.vi.md#kiểm-chứng). Chưa có benchmark danh tính trên bộ ảnh đã gán nhãn.
 
 ## 10. Giới hạn và phần chưa triển khai
 
 - Desktop giới hạn 500 ảnh; dữ liệu danh sách thư mục chưa được lưu thành chỉ mục bền vững qua lần khởi động.
 - Chưa dùng HNSW/ANN, cơ sở dữ liệu vector chuyên dụng hay tìm kiếm ảnh bằng câu văn.
-- Đã có phát hiện khuôn mặt bằng YuNet trên CLI; chưa có nhận dạng danh tính người/nhân vật bằng SFace, phát hiện chủ thể tổng quát hoặc tự tách nền. Điểm DINOv2 cao có thể đến từ nền, màu, trang phục hay bố cục.
+- Đã có phát hiện YuNet, so sánh SFace và nhóm khuôn mặt trên desktop; chưa có kho mẫu gán nhãn, tự xác nhận danh tính, phát hiện chủ thể tổng quát hoặc tự tách nền. Điểm DINOv2 cao có thể đến từ nền, màu, trang phục hay bố cục.
 - Các ngưỡng mặc định và trọng số nhiều mẫu/nhiều vùng chưa được hiệu chỉnh cho mọi bộ ảnh thực tế.
 - Chưa tự theo dõi thay đổi thư mục ngoài ứng dụng; người dùng cần nhấn Cập nhật thư mục.
 - Cache giúp giảm suy luận nhưng không loại bỏ mọi lần đọc/hash tệp. So sánh hai ảnh và CLI hiện chưa tái sử dụng cache như luồng tìm kiếm desktop.

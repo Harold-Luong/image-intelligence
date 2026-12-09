@@ -12,11 +12,12 @@ import FaceCacheStatus from './FaceCacheStatus.vue';
 import { defaultFaceConfig, fileName, type FaceResult, type ProcessedFace, type FaceComparison, type FacePair } from '../faces';
 import '../faces.css';
 
-const props = defineProps<{ active: boolean; sharedDirectory?: string }>();
+const props = defineProps<{ active: boolean; sharedDirectory?: string; toolsOnly?: boolean }>();
 const emit = defineEmits<{ 'busy-change': [value: boolean] }>();
 type Slot = 'detect' | 'a' | 'b';
 const tabs = [{ id: 'search', label: 'Tìm nhân vật' }, { id: 'detect', label: 'Phát hiện' }, { id: 'compare', label: 'So sánh' }, { id: 'folder', label: 'Nhóm theo thư mục' }, { id: 'gallery', label: 'Thư viện phiên' }] as const;
-const tab = ref<'search' | 'detect' | 'compare' | 'gallery' | 'folder'>('search');
+const visibleTabs = computed(() => props.toolsOnly ? tabs.filter(t => t.id !== 'search') : tabs);
+const tab = ref<'search' | 'detect' | 'compare' | 'gallery' | 'folder'>(props.toolsOnly ? 'detect' : 'search');
 const root = ref<HTMLElement>();
 const busy = ref(false);
 const folderBusy = ref(false);
@@ -195,7 +196,8 @@ onUnmounted(() => { disposed = true; unlisten?.(); if (requestId.value) void inv
     <section ref="root" class="page face-page" :class="{ 'face-dragging': dragging }" aria-labelledby="face-heading">
         <div class="page-heading"><div><p class="eyebrow">TÌM VÀ SO SÁNH KHUÔN MẶT · XỬ LÝ TRÊN MÁY</p><h1 id="face-heading">Khuôn mặt</h1><p>Tìm ảnh chứa nhân vật trong ảnh mẫu, so sánh và nhóm khuôn mặt.</p></div><span class="badge">{{ tab === 'search' ? 'Tìm nhân vật bằng ảnh mẫu' : tab === 'folder' ? 'Nhóm ảnh theo khuôn mặt' : `${allResults.length} / 24 ảnh trong phiên` }}</span></div>
         <FaceCacheStatus :busy="busy || folderBusy || searchBusy" />
-        <div class="face-tabs" role="tablist" aria-label="Chức năng khuôn mặt"><button v-for="t in tabs" :key="t.id" role="tab" :aria-selected="tab === t.id" :class="{ active: tab === t.id }" :disabled="busy || folderBusy || searchBusy" @click="tab = t.id">{{ t.label }}</button></div>
+        <p v-if="toolsOnly" class="field-note">Để tìm ảnh từ một khuôn mặt mẫu, mở Tìm kiếm bằng ảnh → Khuôn mặt.</p>
+        <div class="face-tabs" role="tablist" aria-label="Chức năng khuôn mặt"><button v-for="t in visibleTabs" :key="t.id" role="tab" :aria-selected="tab === t.id" :class="{ active: tab === t.id }" :disabled="busy || folderBusy || searchBusy" @click="tab = t.id">{{ t.label }}</button></div>
         <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
         <p v-if="notice" class="notice-banner" role="status">{{ notice }}</p>
         <div v-if="busy" class="notice-banner face-progress" role="status"><span class="spinner"></span><span>{{ progress || 'Đang xử lý…' }}</span><button v-if="requestId" class="button secondary" :disabled="cancelled" @click="cancel">Hủy</button></div>

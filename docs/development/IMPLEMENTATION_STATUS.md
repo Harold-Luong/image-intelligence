@@ -1,10 +1,18 @@
 # Trạng thái triển khai
 
-Nguồn tập trung về trạng thái dự án, đối chiếu source baseline `1072328` ngày **2026-12-09**. Không thay đổi source trong đợt này. “Có implementation” chỉ xác nhận phạm vi được mô tả; không đồng nghĩa hoàn tất production hoặc chứng minh độ chính xác trên dữ liệu thực.
+Nguồn tập trung về trạng thái dự án. Bảng baseline được đối chiếu source `1072328` ngày **2026-12-09** trong đợt audit tài liệu; thay đổi sau baseline được ghi riêng bên dưới. “Có implementation” chỉ xác nhận phạm vi được mô tả; không đồng nghĩa hoàn tất production hoặc chứng minh độ chính xác trên dữ liệu thực.
 
 Kiểm tra chạy trong đợt audit: `cargo test --locked` đạt **108 test**, 3 ONNX integration test ignored; Tauri `cargo test --locked --manifest-path desktop/src-tauri/Cargo.toml --lib` đạt **4**, 1 Recycle Bin integration ignored; `npm.cmd run build` đạt. Hash ba model cục bộ đã đọc và so khớp theo [AI models](../architecture/AI_MODELS.md). Chưa chạy lại native UI, test ONNX opt-in, benchmark hay bộ cài máy sạch. [Báo cáo audit](DOCUMENTATION_AUDIT.md) ghi chi tiết kiểm tra tài liệu; [testing](TESTING.md) ghi cách tái lập.
 
-## Thành phần
+## Cập nhật UI tìm kiếm — 2026-12-09
+
+[SearchWorkspace.vue](../../desktop/src/components/SearchWorkspace.vue) đã tích hợp màn **Tìm kiếm bằng ảnh** làm trang mặc định: chọn một ảnh, chọn Visual/Face, bấm **Tìm kiếm**. Chọn ảnh/đổi mode chưa chạy tìm kiếm; ảnh mẫu được giữ khi đổi mode. Visual nhiều ảnh mẫu và các tùy chọn multi-scale vẫn có trong phần mở rộng. Face một mặt tiếp tục tìm sau lần bấm; nhiều mặt hiển thị lựa chọn rồi chờ bấm tiếp. Import ảnh mới/cập nhật library xóa kết quả cũ. Quản lý library và các thiết lập được thu gọn; công cụ mặt khác giữ ở màn riêng.
+
+UI tiếp tục gọi IPC/engine hiện có. **Chưa triển khai backend Search Strategy Router**, chưa Hybrid hoặc multi-reference Face; giữ các guard 500 ảnh/2.000 mặt. [Prompt router](SEARCH_ROUTER_V1_PROMPT.md) đã được cập nhật baseline UI để phiên sau tiếp tục.
+
+Kiểm tra của đợt UI: `npm.cmd run build` đạt; [smoke-search-workspace.mjs](../../desktop/scripts/smoke-search-workspace.mjs) đạt trên Edge với IPC giả lập (manual search, mode switch, mặt đơn/nhiều/không mặt, multi-reference, chuyển cấu hình multi-scale, hủy/lỗi/rỗng, chọn/cập nhật library và viewport 390/640/768/1024/1440px không tràn ngang). Chưa chạy lại native inference hoặc bộ cài; không thay đổi Rust engine nên không dùng số test Rust lịch sử làm kết quả mới. Cách chạy tại [Testing](TESTING.md#ui-tìm-kiếm-chung-v1).
+
+## Thành phần baseline
 
 | Thành phần / trạng thái | Phạm vi đã có | Giới hạn hiện tại | Kiểm thử | Mã nguồn | Tài liệu | Còn lại |
 | --- | --- | --- | --- | --- | --- | --- |

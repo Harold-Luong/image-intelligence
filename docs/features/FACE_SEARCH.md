@@ -2,11 +2,11 @@
 
 > Mô tả implementation; đối chiếu mã nguồn ngày 2026-12-09. [Trạng thái và kiểm thử](../development/IMPLEMENTATION_STATUS.md).
 
-Mở **Khuôn mặt → Tìm nhân vật**. Tính năng dùng YuNet tìm mặt và SFace so sánh từng khuôn mặt, độc lập với tìm ảnh toàn cảnh bằng DINOv2 và nhóm mặt theo thư mục.
+Mở **Tìm kiếm bằng ảnh → Khuôn mặt**. Tính năng dùng YuNet tìm mặt và SFace so sánh từng khuôn mặt, độc lập với tìm ảnh toàn cảnh bằng DINOv2 và nhóm mặt theo thư mục.
 
-1. **Chọn ảnh mẫu**: ứng dụng tự tìm mặt. Có thể dán đường dẫn rồi nhấn **Tìm mặt trong ảnh mẫu**.
-2. Bấm một hoặc nhiều mặt muốn tìm. **Không chọn mặt nào thì dùng tất cả mặt hợp lệ trong ảnh mẫu.** Nếu mẫu có A và B, ảnh chứa A **hoặc** B đều có thể xuất hiện; không yêu cầu cùng có cả hai.
-3. Chọn library ở **Thư viện ảnh dùng chung** (mode có mặt để chuẩn bị sẵn); tab tìm dùng cùng membership. Nếu chưa có nguồn chung, tab vẫn cho chọn thư mục riêng. Nhấn **Quét thư viện và tìm nhân vật** khi chưa có snapshot phù hợp, hoặc **Tìm ảnh với các mặt đã chọn** khi đã phục hồi/chuẩn bị.
+1. **Chọn ảnh mẫu**, chọn **Khuôn mặt**, rồi bấm **Tìm kiếm**. Chọn ảnh/đổi chế độ chưa chạy detection ảnh mẫu. Khi bấm tìm, ứng dụng phân tích mặt mẫu và dùng lại cache hợp lệ.
+2. Nếu có một mặt hợp lệ, ứng dụng tiếp tục tìm. Nếu có nhiều mặt, ứng dụng hiển thị các mặt và chờ bạn chọn rồi bấm **Tìm kiếm** lần nữa. **Không chọn mặt nào thì dùng tất cả mặt hợp lệ trong ảnh mẫu.** Nếu mẫu có A và B, ảnh chứa A **hoặc** B đều có thể xuất hiện; không yêu cầu cùng có cả hai. Không phát hiện mặt sẽ có thông báo, không tự chuyển sang Visual.
+3. Chọn library qua **Chọn thư viện / Quản lý thư viện** (mode có mặt để chuẩn bị sẵn); luồng tìm dùng cùng membership. Khi bấm tìm, nếu snapshot chưa phù hợp, ứng dụng chuẩn bị thư viện mặt rồi tìm; nếu đã phù hợp thì dùng lại. V1 chỉ hỗ trợ một ảnh mẫu cho Face; giữ lại một mẫu nếu trước đó đã thêm nhiều mẫu Visual.
 4. Kết quả là các ảnh có ít nhất một mặt đạt mức giống nhau, sắp xếp điểm cao trước. Mỗi đường dẫn ảnh chỉ xuất hiện một lần; điểm của ảnh là điểm cặp mặt cao nhất. Bấm để xem ảnh đúng tỷ lệ, mặc định không đánh dấu. Bật **Hiện vị trí khuôn mặt phù hợp** khi muốn xem khung và ảnh cắt các mặt phù hợp, cùng mặt mẫu giống nhất.
 5. Đổi mức giống nhau hoặc chọn lại mặt mẫu, rồi nhấn tìm để cập nhật. Thư viện đã quét được dùng lại; các đặc trưng mặt mẫu được tính khi cần và giữ trong phiên.
 
@@ -15,11 +15,11 @@ Mở **Khuôn mặt → Tìm nhân vật**. Tính năng dùng YuNet tìm mặt v
 | Thiết lập | Khi nào dùng | Cần quét lại? |
 | --- | --- | --- |
 | Mức giống nhau tối thiểu, ban đầu 0.50 | Giảm để lấy thêm ảnh; tăng nếu lẫn nhân vật khác | Không |
-| Chọn mặt mẫu | Chọn riêng một/vài nhân vật; bỏ chọn hết để dùng tất cả | Không |
+| Chọn mặt mẫu | Chọn riêng một/vài mặt; bỏ chọn hết để dùng tất cả | Không |
 | Bỏ ảnh mẫu và các bản sao y hệt | Loại ảnh trùng nội dung SHA-256 với mẫu, kể cả tên khác | Không |
 | Mức lọc khi tìm mặt, ban đầu 0.60 | Giảm khi bỏ sót mặt; tăng khi nhận nhầm nền/đồ vật | Tìm lại mặt mẫu và quét lại thư viện |
 | Tìm mặt ở nhiều kích thước / kích thước ảnh | Thử khi mặt nhỏ hoặc khó phát hiện; có thể chậm hơn | Tìm lại mặt mẫu và quét lại thư viện |
-| Thêm, sửa, xóa ảnh trong thư viện | Làm mới membership và ảnh xem trước | **Cập nhật thư viện** ở panel chung trước khi tìm lại; nguồn riêng dùng **Quét lại thư viện và tìm** |
+| Thêm, sửa, xóa ảnh trong thư viện | Làm mới membership và ảnh xem trước | **Quản lý thư viện → Cập nhật thư viện** trước khi tìm lại |
 
 Điểm giống nhau không phải xác suất cùng danh tính. Ngưỡng 0.50 là giá trị để bắt đầu thử, chưa hiệu chỉnh theo dữ liệu của bạn. Có thể nhận nhầm hoặc bỏ sót, đặc biệt với mặt che khuất, góc nhìn khác hoặc nhân vật minh họa.
 
@@ -34,7 +34,9 @@ Mở **Khuôn mặt → Tìm nhân vật**. Tính năng dùng YuNet tìm mặt v
 - Ảnh gốc được giữ nguyên. Đây là tìm theo khuôn mặt tương đồng, chưa có kho tên/danh tính được xác nhận.
 - Ảnh toàn cảnh đọc trực tiếp từ file gốc và giữ tỷ lệ; backend chỉ sinh crop khuôn mặt. File bị thay đổi/xóa bên ngoài ứng dụng cần cập nhật lại thư viện.
 
-Mã chính: [search.rs](../../src/face_engine/search.rs), [folder.rs](../../src/face_engine/folder.rs), [FaceLibrarySearch.vue](../../desktop/src/components/FaceLibrarySearch.vue).
+Mở **Tùy chọn tìm kiếm** để chỉnh mức giống nhau hoặc cấu hình detection. Chọn lại ảnh mẫu sẽ xóa kết quả Face cũ; đổi chế độ giữ ảnh mẫu. Các công cụ phát hiện/so sánh/nhóm mặt vẫn nằm ở **Công cụ khuôn mặt**.
+
+Mã chính: [search.rs](../../src/face_engine/search.rs), [folder.rs](../../src/face_engine/folder.rs), [SearchWorkspace.vue](../../desktop/src/components/SearchWorkspace.vue), [FaceLibrarySearch.vue](../../desktop/src/components/FaceLibrarySearch.vue).
 
 ## Kiểm thử
 

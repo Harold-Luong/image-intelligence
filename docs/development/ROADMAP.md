@@ -17,6 +17,12 @@ Giữ các hướng kiến trúc và acceptance trong [roadmap gốc](../archive
 | 8 — Relevance feedback | Chỉ có exclusion mặt, chưa feedback retrieval | Positive/negative feedback, undo/reset, scope/persistence và held-out evaluation chống drift |
 | 9 — ANN/advanced | Chưa HNSW/patch matching/quantization pipeline | Chỉ cân nhắc sau exact baseline; đo recall/build/update/RAM, exact re-ranking/fallback, patch/tiled/dynamic scale, batching/quantization/PCA/PQ/GPU theo nhu cầu đã đo |
 
+## Công việc V1 đã xác định phạm vi
+
+[Search Strategy Router V1](SEARCH_ROUTER_V1_PROMPT.md) là prompt triển khai riêng, trạng thái **Planned**. Chỉ điều phối Visual/Face và tái sử dụng engine/cache hiện có; giữ guard tìm kiếm/phân nhóm 500 ảnh và giới hạn 2.000 mặt ở luồng áp dụng. Visual giữ 1–20 ảnh mẫu; Face giữ một ảnh mẫu với lựa chọn nhiều mặt. Hybrid, nhiều ảnh mẫu khuôn mặt và mở rộng quy mô dành cho cập nhật sau. Mốc này không thay thế hoặc đổi số Phase trong bảng trên; lưu prompt chưa đồng nghĩa đã triển khai router.
+
+UI workspace chung đã được bổ sung riêng: chọn ảnh → chọn Visual/Face → bấm Tìm kiếm. Xem [implementation status](IMPLEMENTATION_STATUS.md) cho kiểm chứng UI; backend router vẫn Planned.
+
 ## Các điều kiện xuyên suốt
 
 - Giữ xử lý ảnh/metadata cục bộ, version cache rõ, không trộn vector/model không tương thích.

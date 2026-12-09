@@ -4,6 +4,8 @@ Setup/build theo [README](../../README.md). Từ `desktop/`, `npm run tauri dev`
 
 ## Thư viện chung
 
+Ứng dụng mở ở **Tìm kiếm bằng ảnh**. Luồng chính: **chọn ảnh → chọn Ảnh tương đồng hoặc Khuôn mặt → bấm Tìm kiếm**. Chọn ảnh và đổi chế độ không tự tìm. Nút **Chọn thư viện / Quản lý thư viện** mở phần quản lý, có thể thu gọn để tập trung vào kết quả. Khi có nhiều mặt trong ảnh mẫu, hệ thống cho chọn mặt trước khi tiếp tục tìm.
+
 Trong **Thư viện ảnh dùng chung**, mở **Tùy chọn phân tích** để chọn ảnh/mặt/cả hai, đệ quy và strict SHA-256. Chọn và quét thư mục; khi xong các màn dùng cùng membership. Chuyển màn không tự discovery lại. **Đổi thư viện** thay nguồn sau khi lượt mới hoàn tất; hủy hộp thoại giữ nguồn cũ. Lỗi toàn lượt/hủy giữ library thành công trước, lỗi từng ảnh hiển thị trong Chi tiết.
 
 **Cập nhật thư viện** dùng sau thêm/sửa/xóa/đổi tên ngoài ứng dụng. **Lịch sử** có tiếp tục/thử lại và xem lỗi theo công đoạn. Pause/cancel chờ ranh giới xử lý ảnh. Membership, cấu hình và lịch sử được giữ qua restart; gallery/query và ma trận tương tác vẫn theo phiên. Xem [Library](../storage/LIBRARY.md) để biết đầy đủ hành vi resume/retry và maintenance.
@@ -13,7 +15,7 @@ Trong **Thư viện ảnh dùng chung**, mở **Tùy chọn phân tích** để 
 | Nhu cầu | Màn và hướng dẫn |
 | --- | --- |
 | Tìm/nhóm ảnh theo nội dung | [Image retrieval](../features/IMAGE_RETRIEVAL.md) |
-| Phát hiện, căn chỉnh, xem embedding, so sánh mặt | **Khuôn mặt**; chọn ảnh A/B, chọn mặt và so sánh. Tối đa 2.500 cặp mỗi lượt; threshold so sánh ban đầu 0.363 |
+| Phát hiện, căn chỉnh, xem embedding, so sánh mặt | **Công cụ khuôn mặt**; chọn ảnh A/B, chọn mặt và so sánh. Tối đa 2.500 cặp mỗi lượt; threshold so sánh ban đầu 0.363 |
 | Tìm ảnh chứa mặt giống mẫu | [Face search](../features/FACE_SEARCH.md) |
 | Nhóm khuôn mặt tương đồng | [Face grouping](../features/FACE_FOLDER_GROUPING.md) |
 | Xem bản trùng, chọn bản giữ và dọn | [Duplicate detection](../features/DUPLICATE_DETECTION.md) |

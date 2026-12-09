@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import type { CollectionInfo } from './library';
 import LibraryPanel from './components/LibraryPanel.vue';
 import AppIcon from "./components/AppIcon.vue";
 import FolderScanner from "./components/FolderScanner.vue";
 import ImageCompare from "./components/ImageCompare.vue";
 import DuplicateScanner from "./components/DuplicateScanner.vue";
-import ImageRetrieval from "./components/ImageRetrieval.vue";
+import SearchWorkspace from "./components/SearchWorkspace.vue";
 import FaceIntelligence from "./components/FaceIntelligence.vue";
 import "./styles.css";
-const activeView = ref<"scan" | "compare" | "duplicates" | "retrieval" | "faces">("scan");
-const featureBusy = ref(false);
+const activeView = ref<"scan" | "compare" | "duplicates" | "retrieval" | "faces">("retrieval");
+const featureStates = reactive({ scan: false, compare: false, duplicates: false, retrieval: false, faces: false });
+const featureBusy = computed(() => Object.values(featureStates).some(Boolean));
+const faceToolsVisited = ref(false);
+watch(activeView, value => { if (value === 'faces') faceToolsVisited.value = true; });
+const librarySettingsOpen = ref(false);
+const libraryManager = ref<HTMLElement>();
 const libraryBusy = ref(true);
 const libraryReady = ref(false);
 const busy = computed(() => featureBusy.value || libraryBusy.value);
@@ -19,7 +24,8 @@ const directory = ref('');
 const libraryVersion = ref(0);
 const collectionVersion = ref(0);
 const libraryPanel = ref<InstanceType<typeof LibraryPanel>>();
-const viewNames = { scan: 'Nhóm ảnh giống nhau', compare: 'So sánh ảnh', duplicates: 'Ảnh trùng lặp', retrieval: 'Tìm ảnh giống mẫu', faces: 'Khuôn mặt' };
+const viewNames = { scan: 'Nhóm ảnh giống nhau', compare: 'So sánh ảnh', duplicates: 'Ảnh trùng lặp', retrieval: 'Tìm kiếm bằng ảnh', faces: 'Công cụ khuôn mặt' };
+async function openLibrary() { librarySettingsOpen.value = true; await nextTick(); libraryManager.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 function current(value: { library: { directory: string } | null; collection: CollectionInfo | null }) {
     collection.value = value.collection;
     directory.value = value.library?.directory || '';
@@ -42,12 +48,12 @@ async function afterCleanup() {
             </div>
             <p class="nav-label">CHỨC NĂNG</p>
             <nav aria-label="Chức năng chính">
-                <button :class="['nav-item', { active: activeView === 'faces' }]" :aria-pressed="activeView === 'faces'" :disabled="busy" @click="activeView = 'faces'">
-                    <AppIcon name="face" /> <span>Khuôn mặt</span>
-                </button>
                 <button :class="['nav-item', { active: activeView === 'retrieval' }]"
                     :aria-pressed="activeView === 'retrieval'" :disabled="busy" @click="activeView = 'retrieval'">
-                    <AppIcon name="search" /> <span>Tìm ảnh giống mẫu</span>
+                    <AppIcon name="search" /> <span>Tìm kiếm bằng ảnh</span>
+                </button>
+                <button :class="['nav-item', { active: activeView === 'faces' }]" :aria-pressed="activeView === 'faces'" :disabled="busy" @click="activeView = 'faces'">
+                    <AppIcon name="face" /> <span>Công cụ khuôn mặt</span>
                 </button>
                 <button :class="['nav-item', { active: activeView === 'scan' }]"
                     :aria-pressed="activeView === 'scan'" :disabled="busy" @click="activeView = 'scan'">
@@ -66,7 +72,7 @@ async function afterCleanup() {
                 <AppIcon name="shield" /><strong>Xử lý trên máy</strong>
                 <p>Ảnh không được gửi lên dịch vụ AI đám mây.</p>
             </div>
-            <div class="engine-label"><span class="status-dot"></span> {{ activeView === 'faces' ? 'YuNet + SFace' : 'DINOv2-Small' }} <span>{{ activeView === 'faces' ? '128D' : '384D' }}</span></div>
+            <div class="engine-label"><span class="status-dot"></span> Thư viện cục bộ <span>V1</span></div>
         </aside>
         <div class="main-shell">
             <header class="topbar">
@@ -76,13 +82,17 @@ async function afterCleanup() {
                 <span class="local-badge"><span class="status-dot"></span> Xử lý cục bộ</span>
             </header>
             <main>
-                <LibraryPanel ref="libraryPanel" :busy="featureBusy" @current="current" @busy-change="libraryBusy = $event" @changed="libraryVersion++" />
+                <div v-show="activeView !== 'retrieval' || librarySettingsOpen" ref="libraryManager">
+                    <div v-if="activeView === 'retrieval'" class="library-manager-heading"><h2>Quản lý thư viện ảnh</h2><button class="button secondary" @click="librarySettingsOpen = false">Thu gọn</button></div>
+                    <LibraryPanel ref="libraryPanel" :busy="featureBusy" @current="current" @busy-change="libraryBusy = $event" @changed="libraryVersion++" />
+                </div>
+                <p v-if="libraryBusy && !librarySettingsOpen && activeView === 'retrieval'" class="search-library-loading" role="status"><span class="spinner" /> Đang chuẩn bị thư viện… <button class="text-button" @click="openLibrary">Xem tiến trình</button></p>
                 <div :inert="libraryBusy">
-                    <FaceIntelligence v-if="libraryReady" :key="libraryVersion" v-show="activeView === 'faces'" :active="activeView === 'faces'" :shared-directory="directory" @busy-change="featureBusy = $event" />
-                    <FolderScanner v-show="activeView === 'scan'" :collection="collection" :collection-version="collectionVersion" @busy-change="featureBusy = $event" />
-                    <ImageRetrieval v-show="activeView === 'retrieval'" :collection="collection" :library-version="libraryVersion" :collection-version="collectionVersion" @busy-change="featureBusy = $event" />
-                    <ImageCompare v-show="activeView === 'compare'" :library-version="libraryVersion" @busy-change="featureBusy = $event" />
-                    <DuplicateScanner v-show="activeView === 'duplicates'" :collection="collection" :collection-version="collectionVersion" @busy-change="featureBusy = $event" @library-changed="afterCleanup" />
+                    <FaceIntelligence v-if="libraryReady && faceToolsVisited" :key="libraryVersion" v-show="activeView === 'faces'" tools-only :active="activeView === 'faces'" :shared-directory="directory" @busy-change="featureStates.faces = $event" />
+                    <FolderScanner v-show="activeView === 'scan'" :collection="collection" :collection-version="collectionVersion" @busy-change="featureStates.scan = $event" />
+                    <SearchWorkspace v-show="activeView === 'retrieval'" :active="activeView === 'retrieval'" :library-busy="libraryBusy" :directory="directory" :collection="collection" :library-version="libraryVersion" :collection-version="collectionVersion" @busy-change="featureStates.retrieval = $event" @open-library="openLibrary" />
+                    <ImageCompare v-show="activeView === 'compare'" :library-version="libraryVersion" @busy-change="featureStates.compare = $event" />
+                    <DuplicateScanner v-show="activeView === 'duplicates'" :collection="collection" :collection-version="collectionVersion" @busy-change="featureStates.duplicates = $event" @library-changed="afterCleanup" />
                 </div>
             </main>
         </div>

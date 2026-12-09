@@ -2,7 +2,7 @@
 
 > Mô tả implementation; đối chiếu mã nguồn ngày 2026-12-09. [Trạng thái và kiểm thử](../development/IMPLEMENTATION_STATUS.md).
 
-Mở **Tìm ảnh tương đồng**, lập chỉ mục hoặc sử dụng lại bộ sưu tập, chọn một ảnh mẫu rồi chọn **Phương pháp tìm kiếm → Multi-scale**. Standard (Global) vẫn là mặc định và giữ nguyên cách tính điểm, khóa cache, các tùy chọn loại trừ và hành vi ngưỡng/Top-K ban đầu. Multi-scale tìm kiếm chính xác trên cùng bộ sưu tập, không lọc trước theo điểm Global và không sử dụng mô hình bổ sung.
+Mở **Tìm kiếm bằng ảnh → Ảnh tương đồng**, lập chỉ mục hoặc sử dụng lại bộ sưu tập, chọn ảnh mẫu rồi mở **Tùy chọn tìm kiếm → Tùy chọn nâng cao → Phạm vi so sánh → So sánh thêm các vùng ảnh**. Standard (Global) vẫn là mặc định và giữ nguyên cách tính điểm, khóa cache, các tùy chọn loại trừ và hành vi ngưỡng/Top-K ban đầu. Multi-scale tìm kiếm chính xác trên cùng bộ sưu tập, không lọc trước theo điểm Global và không sử dụng mô hình bổ sung.
 
 | Vùng ảnh (View) | Pixel đầu vào cho DINOv2-Small |
 | --- | --- |

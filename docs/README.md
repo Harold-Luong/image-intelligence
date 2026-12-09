@@ -25,6 +25,7 @@ Bắt đầu ở [README repository](../README.md) để setup. Tài liệu hi�
 
 - [Implementation status](development/IMPLEMENTATION_STATUS.md): nguồn duy nhất về phạm vi đã có, kiểm thử, giới hạn và phần còn lại.
 - [Roadmap](development/ROADMAP.md): kế hoạch, không phải tính năng đã hoàn tất.
+- [Prompt Search Strategy Router V1](development/SEARCH_ROUTER_V1_PROMPT.md): công việc cho phiên AI tiếp theo, trạng thái Planned; chỉ Visual/Face, giữ giới hạn V1.
 - [Testing](development/TESTING.md), [Retrieval evaluation](development/RETRIEVAL_EVALUATION.md).
 - [Documentation guidelines](DOCUMENTATION_GUIDELINES.md): quy tắc và mẫu tài liệu.
 - [Audit và báo cáo chuyển đổi](development/DOCUMENTATION_AUDIT.md): ánh xạ tài liệu cũ, mâu thuẫn, các kiểm tra thực hiện.

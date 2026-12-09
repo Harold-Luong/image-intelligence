@@ -22,8 +22,8 @@ interface SearchResult {
     fusion_details?: Record<string, FusionBreakdown>;
 }
 interface Progress { phase: string; processed: number; total: number; failed: number }
-const props = defineProps<{ collection: CollectionInfo | null; collectionVersion: number; libraryVersion: number }>();
-const emit = defineEmits<{ 'busy-change': [busy: boolean] }>();
+const props = defineProps<{ collection: CollectionInfo | null; collectionVersion: number; libraryVersion: number; embedded?: boolean; referencePaths?: string[] }>();
+const emit = defineEmits<{ 'busy-change': [busy: boolean]; 'use-reference': [path: string]; 'add-reference': [path: string] }>();
 const collection = computed(() => props.collection);
 const query = ref('');
 const queries = ref<string[]>([]);
@@ -85,6 +85,7 @@ const progressLabel = computed(() => ({ references: 'Đang phân tích ảnh m�
 const cacheStatus = computed(() => !result.value ? 'Chưa kiểm tra' : result.value.query_cache_hit ? 'Đã dùng dữ liệu lưu' : 'Đã tính mới và lưu');
 watch(busy, value => emit('busy-change', value), { flush: 'sync' });
 onMounted(async () => {
+    if (props.embedded) return;
     try {
         const stop = await getCurrentWebview().onDragDropEvent(event => {
             if (!retrievalRoot.value?.offsetParent || busy.value || selectionBusy.value) { dragOver.value = false; return; }
@@ -94,9 +95,13 @@ onMounted(async () => {
         if (disposed) stop(); else unlistenDrop = stop;
     } catch { /* Native file dropping is unavailable in a plain browser preview. */ }
 });
-onUnmounted(() => { disposed = true; unlistenDrop?.(); });
+onUnmounted(() => { disposed = true; unlistenDrop?.(); if (requestId.value) void invoke('cancel_image_search', { requestId: requestId.value }).catch(() => {}); });
 watch(() => props.collectionVersion, () => { resetQueryResults(); preparation.value = null; });
-watch(() => props.libraryVersion, () => { queries.value = []; query.value = ''; resolution.value = ''; error.value = ''; selectionNotice.value = ''; resetQueryResults(); preparation.value = null; });
+watch(() => props.libraryVersion, () => { if (!props.embedded) { queries.value = []; query.value = ''; } resolution.value = ''; error.value = ''; selectionNotice.value = ''; resetQueryResults(); preparation.value = null; });
+watch(() => props.referencePaths, paths => {
+    if (!props.embedded) return;
+    queries.value = [...(paths || [])]; query.value = queries.value[0] || ''; resetQueryResults();
+}, { immediate: true });
 function fileName(path: string) { return path.split(/[\\/]/).filter(Boolean).pop() || path; }
 function resetFilter() {
     mode.value = 'combined'; threshold.value = 0.70;
@@ -107,6 +112,7 @@ function broadenSearch() {
 }
 function useQuery(path: string) {
     if (busy.value || selectionBusy.value) return;
+    if (props.embedded) { emit('use-reference', path); return; }
     void addQueries([path], true);
 }
 function resetQueryResults() {
@@ -116,6 +122,7 @@ function resetQueryResults() {
 }
 async function addQueries(paths: string[], replace = false) {
     if (busy.value || selectionBusy.value) return;
+    if (props.embedded) { if (paths[0]) emit('add-reference', paths[0]); return; }
     selectionNotice.value = '';
     if (paths.length > 20) { selectionNotice.value = 'Chỉ có thể chọn tối đa 20 ảnh mẫu.'; return; }
     selectionBusy.value = true;
@@ -170,18 +177,22 @@ async function search() {
     const onProgress = new Channel<Progress>();
     onProgress.onmessage = value => { if (requestId.value === submittedId) progress.value = value; };
     try {
-        result.value = await invoke<SearchResult>('retrieve_reference_images', { request: {
+        const value = await invoke<SearchResult>('retrieve_reference_images', { request: {
             request_id: submittedId, query_images: submitted.queries, options: submitted.options,
             fusion: { ...submitted.fusion, multiscale: submitted.multiscale },
         }, onProgress });
+        if (disposed || requestId.value !== submittedId) return;
+        if (cancelling.value) { cancelled.value = true; return; }
+        result.value = value;
         appliedOptions.value = JSON.stringify(submitted);
         resolution.value = `${result.value.query_width} × ${result.value.query_height}`;
     } catch (e) {
+        if (disposed || requestId.value !== submittedId) return;
         const failure = e as { code?: string; message?: string };
         if (failure?.code === 'cancelled') cancelled.value = true;
         else error.value = failure?.message || String(e);
     }
-    finally { busy.value = false; requestId.value = ''; cancelling.value = false; }
+    finally { if (requestId.value === submittedId) { busy.value = false; requestId.value = ''; cancelling.value = false; } }
 }
 async function cancelSearch() {
     if (!requestId.value || cancelling.value) return;
@@ -206,14 +217,14 @@ async function prepareViews() {
 </script>
 
 <template>
-    <section ref="retrievalRoot" class="page retrieval-page" aria-labelledby="retrieval-heading">
-        <div class="page-heading"><div><h1 id="retrieval-heading">Tìm ảnh giống ảnh mẫu</h1>
+    <section ref="retrievalRoot" :class="['page retrieval-page', { 'search-embedded': embedded }]" aria-label="Tìm ảnh tương đồng">
+        <div v-if="!embedded" class="page-heading"><div><h1 id="retrieval-heading">Tìm ảnh giống ảnh mẫu</h1>
             <p>Chọn ảnh mẫu để tìm những ảnh có hình dáng, màu sắc hoặc bố cục gần giống trong thư mục của bạn.</p></div></div>
-        <p v-if="collection" class="field-note">Tìm trong: {{ collection.directory }}</p>
-        <p v-else class="notice-banner">Chọn và quét thư mục ảnh dùng chung ở phía trên để bắt đầu.</p>
+        <p v-if="collection && !embedded" class="field-note">Tìm trong: {{ collection.directory }}</p>
+        <p v-if="!collection && !embedded" class="notice-banner">Chọn và quét thư mục ảnh dùng chung ở phía trên để bắt đầu.</p>
         <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
         <div class="retrieval-layout">
-            <section :class="['panel retrieval-query', { 'reference-drop-active': dragOver }]" aria-labelledby="query-heading">
+            <section v-if="!embedded" :class="['panel retrieval-query', { 'reference-drop-active': dragOver }]" aria-labelledby="query-heading">
                 <div class="section-heading"><span class="step-number">01</span><h2 id="query-heading">Chọn ảnh mẫu</h2></div>
                 <p class="field-note">Kéo thả ảnh vào đây hoặc chọn từ máy. Đã chọn {{ queries.length }} / 20 ảnh mẫu.</p>
                 <button class="image-picker" :disabled="busy || selectionBusy" aria-label="Chọn ảnh mẫu" @click="selectQuery">
@@ -240,9 +251,11 @@ async function prepareViews() {
                     <MultiScaleViews v-if="showQueryViews" :path="query" :views="selectedViews" title="Các vùng ảnh dùng để so sánh" />
                 </template>
             </section>
-            <section class="panel retrieval-options" aria-labelledby="search-options-heading">
-                <div class="section-heading"><span class="step-number">02</span><h2 id="search-options-heading">Chọn cách tìm</h2></div>
-                <fieldset :disabled="busy">
+            <section class="panel retrieval-options" aria-label="Tùy chọn và thực hiện tìm kiếm">
+                <div v-if="!embedded" class="section-heading"><span class="step-number">02</span><h2 id="search-options-heading">Chọn cách tìm</h2></div>
+                <details class="search-settings" :open="!embedded">
+                <summary v-if="embedded"><AppIcon name="grid" :size="16" /> Tùy chọn tìm kiếm <span>{{ retrievalMode === 'standard' ? 'Cơ bản' : 'Nhiều vùng ảnh' }}</span></summary>
+                <fieldset :disabled="busy || selectionBusy">
                     <div class="search-filter-control">
                         <label for="retrieval-filter">Bạn muốn tìm rộng hay lọc kỹ?</label>
                         <input id="retrieval-filter" v-model.number="threshold" type="range" min="-1" max="1" step="0.01"
@@ -283,7 +296,7 @@ async function prepareViews() {
                                     <button class="button secondary" @click="fusionWeights = defaultFusionWeights()">Khôi phục mức ưu tiên mặc định</button>
                                 </details>
                             </template>
-                            <label>Phạm vi so sánh<select v-model="retrievalMode"><option value="standard">So sánh cơ bản</option><option value="multi_scale">So sánh thêm các vùng ảnh</option></select></label>
+                            <label>Phạm vi so sánh<select v-model="retrievalMode" aria-label="Phạm vi so sánh"><option value="standard">So sánh cơ bản</option><option value="multi_scale">So sánh thêm các vùng ảnh</option></select></label>
                             <p class="field-note">{{ retrievalMode === 'standard' ? 'Dùng vùng giữa ảnh để so sánh.' : 'Xét thêm toàn ảnh, phần trên hoặc phần dưới. Lần tìm đầu tiên có thể lâu hơn.' }}</p>
                             <template v-if="retrievalMode === 'multi_scale'">
                                 <p class="field-note">Vùng giữa ảnh luôn được giữ làm mốc so sánh.</p>
@@ -308,13 +321,18 @@ async function prepareViews() {
                         </div>
                     </details>
                 </fieldset>
+                <template v-if="embedded && query && retrievalMode === 'multi_scale'">
+                    <button class="button secondary" :disabled="busy" @click="showQueryViews = !showQueryViews">{{ showQueryViews ? 'Ẩn vùng ảnh mẫu' : 'Xem các vùng ảnh mẫu' }}</button>
+                    <MultiScaleViews v-if="showQueryViews" :path="query" :views="selectedViews" title="Các vùng ảnh dùng để so sánh" />
+                </template>
+                </details>
                 <div v-if="!validOptions" class="error-banner" role="alert">
                     <p>Kiểm tra lại thiết lập: điểm từ −1 đến 1, số ảnh từ 1 đến 500. Mức ưu tiên phải là số không âm và có ít nhất một giá trị lớn hơn 0.</p>
                     <button class="button secondary" @click="advancedOpen = true">Mở thiết lập để kiểm tra</button>
                 </div>
-                <p v-if="!collection?.indexed_images || !query" class="field-note">{{ !collection?.indexed_images ? 'Chọn và quét thư mục ảnh dùng chung ở phía trên để bắt đầu.' : 'Chọn ít nhất một ảnh mẫu để bắt đầu.' }}</p>
+                <p v-if="!embedded && (!collection?.indexed_images || !query)" class="field-note">{{ !collection?.indexed_images ? 'Chọn và quét thư mục ảnh dùng chung ở phía trên để bắt đầu.' : 'Chọn ít nhất một ảnh mẫu để bắt đầu.' }}</p>
                 <button class="button primary full-width" :disabled="busy || selectionBusy || !collection?.indexed_images || !query || !validOptions" @click="search">
-                    <span v-if="busy" class="spinner"></span><AppIcon v-else name="search" />{{ busy ? 'Đang tìm…' : 'Tìm ảnh' }}</button>
+                    <span v-if="busy" class="spinner"></span><AppIcon v-else name="search" />{{ busy ? 'Đang tìm…' : embedded ? 'Tìm kiếm' : 'Tìm ảnh' }}</button>
             </section>
         </div>
         <div v-if="busy" class="notice-banner" role="status">{{ preparing ? 'Phân tích các vùng ảnh' : 'Tìm ảnh' }} · {{ progressLabel }} · {{ progress.processed }} / {{ progress.total }}
@@ -411,6 +429,12 @@ async function prepareViews() {
                 </section>
             </template>
         </template>
+        <div v-else-if="!busy && embedded" class="search-empty-results panel">
+            <span class="search-empty-icon"><AppIcon name="search" :size="32" /></span><p class="eyebrow">KẾT QUẢ TÌM KIẾM</p>
+            <h2>{{ !query ? 'Chưa chọn ảnh mẫu' : !collection?.indexed_images ? 'Chưa có ảnh sẵn sàng để tìm' : 'Chưa có kết quả tìm kiếm' }}</h2>
+            <p>{{ !query ? 'Chọn ảnh mẫu, sau đó bấm Tìm kiếm.' : !collection?.indexed_images ? 'Chọn hoặc cập nhật thư viện có phân tích nội dung ảnh. V1 tìm trong tối đa 500 ảnh.' : 'Bấm Tìm kiếm để so sánh ảnh mẫu với ảnh trong thư viện.' }}</p>
+            <div class="search-empty-steps"><span>01 · Chọn ảnh</span><span>02 · Chọn chế độ</span><span>03 · Tìm kiếm</span></div>
+        </div>
         <p v-else-if="!busy" class="field-note">{{ !collection?.indexed_images ? 'Chưa có ảnh sẵn sàng để tìm. Hãy chọn hoặc cập nhật thư mục ảnh.' : !query ? 'Chọn ảnh mẫu để tìm kiếm.' : 'Nhấn Tìm ảnh để xem kết quả.' }}</p>
         <p class="results-footnote">Ảnh giống nhau về hình dáng, màu sắc hoặc bố cục chưa chắc là cùng người hoặc cùng vật.</p>
         <ImagePreview :path="previewPath" @close="previewPath = ''" />

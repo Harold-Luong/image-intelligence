@@ -68,6 +68,27 @@ time ./target/release/dinov2-engine.exe "$IMG1" "$IMG2"
 Thời gian `real` của shell bao gồm thời gian khởi động tiến trình, tải mô hình và xử lý cả hai ảnh. Trường `Inference time` của CLI hiện tại chỉ đo ảnh đầu tiên.
 
 
+## UI tìm kiếm chung V1
+
+`desktop/scripts/smoke-search-workspace.mjs` kiểm tra workspace Visual/Face hiện tại qua Playwright và IPC giả lập. Bao phủ chọn ảnh không tự tìm, chọn chế độ rồi bấm tìm, chuyển cấu hình multi-scale, dùng ảnh kết quả làm reference bổ sung, nhiều ảnh mẫu Visual, chọn mặt, ảnh không mặt, một mặt tự tiếp tục sau lần bấm, lỗi, hủy, kết quả rỗng, library chưa có/cập nhật, giữ ảnh khi đổi màn và responsive 390–1440px. Không đo độ chính xác hoặc inference native.
+
+PowerShell, thư mục `desktop`, terminal thứ nhất:
+
+```powershell
+npm.cmd run dev -- --host 127.0.0.1 --port 1422
+```
+
+Terminal thứ hai, cũng tại `desktop`, cần Edge và module Playwright đã cài:
+
+```powershell
+# Nếu Playwright không nằm trong module resolution, trỏ tới module ESM có sẵn:
+# $env:PLAYWRIGHT_MODULE = 'file:///C:/path/to/playwright/index.mjs'
+$env:SMOKE_URL = 'http://127.0.0.1:1422'
+node scripts/smoke-search-workspace.mjs
+```
+
+Đã chạy đạt ngày 2026-12-09 với Edge headless; `npm.cmd run build` đạt cùng đợt. Screenshot dùng ảnh minh họa fixture nằm trong `output/search-workspace/` (Git ignore). Các smoke UI cũ có thể còn selector/entry point trước workspace mới; không coi chúng đã được chạy lại trong đợt này. Native UI/model và installer chưa chạy lại.
+
 ## Smoke test native với dữ liệu riêng
 
 Không gắn script kiểm thử vào phiên ứng dụng chứa dữ liệu đang dùng. Chạy ứng dụng với:

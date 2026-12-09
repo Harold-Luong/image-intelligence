@@ -1,14 +1,16 @@
 # Tìm ảnh và nhóm ảnh tương đồng
 
-> Implementation hiện hành, đối chiếu [ImageRetrieval.vue](../../desktop/src/components/ImageRetrieval.vue), [FolderScanner.vue](../../desktop/src/components/FolderScanner.vue) và các module liên kết dưới đây, ngày 2026-12-09.
+> Implementation hiện hành, đối chiếu [SearchWorkspace.vue](../../desktop/src/components/SearchWorkspace.vue), [ImageRetrieval.vue](../../desktop/src/components/ImageRetrieval.vue), [FolderScanner.vue](../../desktop/src/components/FolderScanner.vue) và các module liên kết dưới đây, ngày 2026-12-09.
 
 ## Sử dụng
 
-1. Chọn library chung, phân tích **Chỉ nội dung ảnh** hoặc **Ảnh và khuôn mặt**; xem [Desktop](../guides/DESKTOP.md).
-2. Mở **Tìm ảnh giống mẫu**, chọn 1–20 ảnh mẫu bằng hộp thoại hoặc kéo thả. Mẫu có thể ở ngoài library. Có thể thêm/xóa từng mẫu hoặc xóa hết.
-3. Chỉnh **Tìm rộng hơn → Lọc kỹ hơn** và số kết quả. Mặc định threshold 0.70, tối đa 100 kết quả; advanced có threshold-only, Top-K-only hoặc kết hợp. Threshold trong `[-1,1]`, Top-K nguyên 1–500, preset 10/20/50/100/500.
+1. Màn mặc định là **Tìm kiếm bằng ảnh**. Nhấn **Chọn thư viện** hoặc **Quản lý thư viện**, phân tích **Chỉ nội dung ảnh** hoặc **Ảnh và khuôn mặt**; xem [Desktop](../guides/DESKTOP.md).
+2. Chọn/thả ảnh vào **Ảnh mẫu**, chọn **Ảnh tương đồng**. Hộp thoại chính chọn một ảnh; **Dùng nhiều ảnh mẫu → Thêm ảnh mẫu** hỗ trợ tối đa 20 ảnh. Mẫu có thể ở ngoài library. Đổi ảnh chính thay cả tập mẫu; có thể xóa từng mẫu hoặc xóa hết. Import không tự tìm kiếm.
+3. Nếu cần, mở **Tùy chọn tìm kiếm**, chỉnh **Tìm rộng hơn → Lọc kỹ hơn** và số kết quả. Mặc định threshold 0.70, tối đa 100 kết quả; advanced có threshold-only, Top-K-only hoặc kết hợp. Threshold trong `[-1,1]`, Top-K nguyên 1–500, preset 10/20/50/100/500.
 4. Mặc định ẩn chính path mẫu, chưa ẩn tất cả bản sao SHA-256. Các lựa chọn áp dụng cho mọi mẫu hợp lệ.
-5. Nhấn **Tìm ảnh**; xem thẻ xếp hạng, điểm, bản sao hash, cảnh báo và preview. **Dùng làm ảnh mẫu** thay cả tập mẫu; **Thêm vào ảnh mẫu** giữ các mẫu cũ.
+5. Nhấn **Tìm kiếm**; kết quả xuất hiện cùng màn, ở bên phải trên cửa sổ rộng và bên dưới trên cửa sổ hẹp. Xem thẻ xếp hạng, điểm, bản sao hash, cảnh báo và preview. **Dùng làm ảnh mẫu** thay cả tập mẫu; **Thêm vào ảnh mẫu** giữ các mẫu cũ.
+
+Chuyển Visual/Face giữ ảnh mẫu và kết quả riêng từng nhánh; không tự bắt đầu tìm. Face chỉ nhận một ảnh mẫu nên bị vô hiệu hóa khi đang chọn nhiều mẫu. Khi đang xử lý, các thao tác đổi ảnh/chế độ bị khóa; có nút hủy. Cập nhật library xóa kết quả cũ nhưng giữ ảnh mẫu để tìm lại. UI dùng các IPC hiện có; backend Search Strategy Router thống nhất vẫn là công việc riêng trong [prompt V1](../development/SEARCH_ROUTER_V1_PROMPT.md).
 
 Trong advanced có multi-scale, bốn cách tính điểm vùng và fusion nhiều mẫu. HYBRID là mặc định nhiều mẫu. Xem [công thức](../algorithms/SIMILARITY_SCORING.md) và [multi-scale, preview, cache vùng](../algorithms/MULTISCALE_RETRIEVAL.md) để hiểu ảnh hưởng của từng thiết lập. Preview vùng là pixel tiền xử lý do Rust sinh; chi tiết nhiều mẫu thuộc mẫu có điểm cặp cao nhất, không phải crop tổng hợp.
 

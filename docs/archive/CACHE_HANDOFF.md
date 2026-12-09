@@ -1,10 +1,12 @@
 # Handoff: Unified AI Cache
 
-Đặc tả: [UNIFIED_CACHE_IMPLEMENTATION.vi.md](UNIFIED_CACHE_IMPLEMENTATION.vi.md).
+> Tài liệu lịch sử từ đợt triển khai trước; không phải trạng thái hiện hành. Xem [implementation status](../development/IMPLEMENTATION_STATUS.md) và [roadmap](../development/ROADMAP.md). Các kết quả bên dưới chưa được chạy lại trong lần audit tài liệu.
+
+Đặc tả: [UNIFIED_CACHE_IMPLEMENTATION.vi.md](UNIFIED_CACHE_SPECIFICATION.md).
 
 ## Trạng thái
 
-Đã triển khai cache engine, incremental indexing, thư viện dùng chung lưu bền và quản lý cache. Discovery/processing chạy tuần tự có checkpoint, danh sách ảnh phân trang. Chưa nghiệm thu toàn bộ Phase 1 trên 50k–100k ảnh thực khác nhau. Hướng dẫn sử dụng và schema: [UNIFIED_LIBRARY.vi.md](UNIFIED_LIBRARY.vi.md).
+Đã triển khai cache engine, incremental indexing, thư viện dùng chung lưu bền và quản lý cache. Discovery/processing chạy tuần tự có checkpoint, danh sách ảnh phân trang. Chưa nghiệm thu toàn bộ Phase 1 trên 50k–100k ảnh thực khác nhau. Hướng dẫn sử dụng và schema: [UNIFIED_LIBRARY.vi.md](../storage/LIBRARY.md).
 
 ## Các phần đã bổ sung
 

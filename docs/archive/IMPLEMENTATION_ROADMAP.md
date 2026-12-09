@@ -1,5 +1,9 @@
 # Image Intelligence — Implementation Roadmap
 
+> Tài liệu lịch sử từ đợt triển khai trước; không phải trạng thái hiện hành. Xem [implementation status](../development/IMPLEMENTATION_STATUS.md) và [roadmap](../development/ROADMAP.md). Các kết quả bên dưới chưa được chạy lại trong lần audit tài liệu.
+
+> Living project document. Store this file at `docs/IMPLEMENTATION_ROADMAP.md` in the repository. Update it after every implementation task. This is the proposed roadmap, not a verified audit of the latest source code.
+
 > Living project document. Store this file at `docs/IMPLEMENTATION_ROADMAP.md` in the repository. Update it after every implementation task. This is the proposed roadmap, not a verified audit of the latest source code.
 
 ## 1. Project objectives
@@ -72,7 +76,7 @@
 
 ## Phase 1 — Unified AI Cache & Incremental Indexing
 
-The scoped specification in [UNIFIED_CACHE_IMPLEMENTATION.vi.md](UNIFIED_CACHE_IMPLEMENTATION.vi.md) supersedes the original checklist below. Persistent inference caches, shared library membership, scan checkpoints/history, pause/resume/retry, model-specific clearing, orphan cleanup and paginated indexing are implemented. See [CACHE_HANDOFF.vi.md](CACHE_HANDOFF.vi.md) for actual validation and [UNIFIED_LIBRARY.vi.md](UNIFIED_LIBRARY.vi.md) for usage and schema. Broad items below remain unchecked where only part of their original scope is covered; Phase 1 is not fully accepted on a large distinct-image dataset.
+The scoped specification in [UNIFIED_CACHE_IMPLEMENTATION.vi.md](UNIFIED_CACHE_SPECIFICATION.md) supersedes the original checklist below. Persistent inference caches, shared library membership, scan checkpoints/history, pause/resume/retry, model-specific clearing, orphan cleanup and paginated indexing are implemented. See [CACHE_HANDOFF.vi.md](CACHE_HANDOFF.md) for actual validation and [UNIFIED_LIBRARY.vi.md](../storage/LIBRARY.md) for usage and schema. Broad items below remain unchecked where only part of their original scope is covered; Phase 1 is not fully accepted on a large distinct-image dataset.
 
 ### 1.1 Foundation
 - [ ] Audit actual repository, workspace, Rust modules, Tauri commands, Vue UI, existing database/schema, scanners, hash logic, settings, artifacts and tests.

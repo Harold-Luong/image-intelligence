@@ -1,5 +1,7 @@
 # Đặc tả và prompt tiếp tục: Unified AI Cache
 
+> Tài liệu lịch sử từ đợt triển khai trước; không phải trạng thái hiện hành. Xem [implementation status](../development/IMPLEMENTATION_STATUS.md) và [roadmap](../development/ROADMAP.md). Các kết quả bên dưới chưa được chạy lại trong lần audit tài liệu.
+
 Ngày: 08/12/2026. Tài liệu này thay thế yêu cầu Phase 1 ban đầu; trạng thái thực tế nằm trong `CACHE_HANDOFF.vi.md`.
 
 ## Mục tiêu sản phẩm

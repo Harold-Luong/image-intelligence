@@ -1,5 +1,7 @@
 # Face Embedding Cache và quét mặt tăng dần
 
+> Mô tả implementation; đối chiếu mã nguồn ngày 2026-12-09. [Trạng thái và kiểm thử](../development/IMPLEMENTATION_STATUS.md).
+
 Desktop tự dùng cache bền vững khi phát hiện, so sánh, tìm nhân vật và nhóm khuôn mặt. Không cần thao tác bật cache. Trong màn **Khuôn mặt**, mở **Bộ nhớ đệm khuôn mặt** để xem số bản ghi và bộ đếm thực thi mô hình của phiên hiện tại.
 
 ## Dữ liệu và khóa
@@ -28,7 +30,7 @@ SFace gắn với hash ảnh, landmarks chính xác và phiên bản căn chỉn
 - File mới/đổi tên/bản sao được hash và có thể dùng lại dữ liệu cùng nội dung; file thay đổi chỉ xử lý dữ liệu mới.
 - Kết quả không có mặt vẫn là cache hit. Lỗi đọc ảnh hoặc tạo crop không được đánh dấu thành công.
 - Crop bị mất/hỏng được tạo lại từ ảnh gốc; vector tương thích vẫn được dùng lại.
-- Hủy lượt quét giữ các bản ghi đã hoàn tất. Thư viện dùng chung bổ sung checkpoint, tạm dừng/tiếp tục và lịch sử quét bền vững; xem [hướng dẫn thư viện](UNIFIED_LIBRARY.vi.md).
+- Hủy lượt quét giữ các bản ghi đã hoàn tất. Thư viện dùng chung bổ sung checkpoint, tạm dừng/tiếp tục và lịch sử quét bền vững; xem [hướng dẫn thư viện](LIBRARY.md).
 
 Fast mode không phát hiện được thay đổi giữ nguyên size và mtime; dùng strict mode khi cần. `face_locations` là danh mục cache; membership nằm riêng trong các bảng `library_*`, chỉ được thay thế sau lượt cập nhật hoàn tất.
 
@@ -64,4 +66,4 @@ Các lệnh CLI detect/align/embed/compare cũ giữ nguyên và vẫn chạy tr
 - Đã có clear theo model và cleanup artifact mồ côi có xác nhận. Chưa có quota/eviction tự động; benchmark ảnh trùng tổng hợp không thay thế kiểm chứng trên 50k–100k ảnh thực khác nhau.
 - Kết quả SFace trên ảnh minh họa chưa được hiệu chỉnh/đánh giá danh tính. Cache chỉ bảo toàn tính toán đã có.
 
-Đặc tả bước tiếp theo: [UNIFIED_CACHE_IMPLEMENTATION.vi.md](UNIFIED_CACHE_IMPLEMENTATION.vi.md). Trạng thái bàn giao và kiểm chứng: [CACHE_HANDOFF.vi.md](CACHE_HANDOFF.vi.md).
+Hợp đồng thiết kế gốc được giữ ở [đặc tả cache lịch sử](../archive/UNIFIED_CACHE_SPECIFICATION.md); đây không còn là danh sách công việc chưa triển khai. Xem [implementation status](../development/IMPLEMENTATION_STATUS.md) cho trạng thái hiện hành và [cache handoff](../archive/CACHE_HANDOFF.md) cho kiểm chứng theo đợt.

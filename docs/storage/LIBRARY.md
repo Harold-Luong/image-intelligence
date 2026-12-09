@@ -1,5 +1,7 @@
 # Thư viện AI lưu bền
 
+> Mô tả implementation; đối chiếu mã nguồn ngày 2026-12-09. [Trạng thái và kiểm thử](../development/IMPLEMENTATION_STATUS.md).
+
 ## Sử dụng
 
 Màn **Thư viện ảnh dùng chung** lưu danh sách ảnh qua các lần mở ứng dụng. Chọn **Ảnh và khuôn mặt**, **Chỉ nội dung ảnh** hoặc **Chỉ khuôn mặt**, rồi chọn thư mục. Quét thư mục một lần để các màn tìm ảnh, nhóm ảnh, kiểm tra bản sao và tìm khuôn mặt dùng cùng membership đã lưu.
@@ -78,4 +80,4 @@ Desktop hỗ trợ `IMAGE_INTELLIGENCE_DATA_DIR` là đường dẫn tuyệt đ�
 
 Smoke `--warm` kiểm tra cache sau khi khởi động lại tiến trình; thêm `--maintenance` để thực sự clear từng model và kiểm tra chỉ model đó chạy lại. Chỉ dùng cờ này trên database thử nghiệm riêng. Các thao tác clear trong UI bình thường vẫn yêu cầu xác nhận.
 
-Kết quả kiểm chứng và phần cần nghiệm thu thêm được ghi ở [CACHE_HANDOFF.vi.md](CACHE_HANDOFF.vi.md).
+Kết quả kiểm chứng và phần cần nghiệm thu thêm được ghi ở [CACHE_HANDOFF.vi.md](../archive/CACHE_HANDOFF.md).

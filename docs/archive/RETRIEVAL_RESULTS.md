@@ -1,8 +1,10 @@
 # Image retrieval evaluation
 
+> Tài liệu lịch sử từ đợt triển khai trước; không phải trạng thái hiện hành. Xem [implementation status](../development/IMPLEMENTATION_STATUS.md) và [roadmap](../development/ROADMAP.md). Các kết quả bên dưới chưa được chạy lại trong lần audit tài liệu.
+
 Retrieval ranks every eligible image against a single query; cluster membership does not restrict results. SHA-256 verifies identical bytes. Cosine measures global embedding alignment, not probability or character identity.
 
-**Face feature scope:** YuNet + SFace provide detection, alignment, embeddings and comparison through the CLI and desktop. Desktop also scans folders and groups images by face similarity. This is separate from the DINOv2 retrieval pipeline measured here; named identity assignment is not implemented. The results below do not measure YuNet detection accuracy or SFace identity accuracy. See the [folder grouping guide and functional verification](FACE_FOLDER_GROUPING.vi.md).
+**Face feature scope:** YuNet + SFace provide detection, alignment, embeddings and comparison through the CLI and desktop. Desktop also scans folders and groups images by face similarity. This is separate from the DINOv2 retrieval pipeline measured here; named identity assignment is not implemented. The results below do not measure YuNet detection accuracy or SFace identity accuracy. See the [folder grouping guide and functional verification](../features/FACE_FOLDER_GROUPING.md).
 
 ## Reproducible automated checks
 

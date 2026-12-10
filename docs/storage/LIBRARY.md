@@ -6,7 +6,7 @@ Nguồn: [library.rs](../../src/library.rs), [index engine](../../src/library/en
 
 ## Sử dụng
 
-Màn **Thư viện ảnh dùng chung** lưu danh sách ảnh qua các lần mở ứng dụng. Chọn **Ảnh và khuôn mặt**, **Chỉ nội dung ảnh** hoặc **Chỉ khuôn mặt**, rồi chọn thư mục. Quét thư mục một lần để các màn tìm ảnh, nhóm ảnh, kiểm tra bản sao và tìm khuôn mặt dùng cùng membership đã lưu.
+Màn **Thư viện ảnh dùng chung** lưu danh sách ảnh qua các lần mở ứng dụng. Thanh thư viện mặc định thu gọn (UI cập nhật 2026-12-10); nhấn **Quản lý thư viện → Tùy chọn phân tích** để chọn **Ảnh và khuôn mặt**, **Chỉ nội dung ảnh** hoặc **Chỉ khuôn mặt**, rồi chọn thư mục. Quét thư mục một lần để các màn tìm ảnh, nhóm ảnh, kiểm tra bản sao và tìm khuôn mặt dùng cùng membership đã lưu. **Thu gọn** chỉ ẩn phần quản lý, không hủy lượt quét; tiến độ và nút tạm dừng/hủy vẫn hiện.
 
 - **Cập nhật thư viện** duyệt lại thư mục, phát hiện ảnh thêm/xóa và dùng lại inference cache tương thích.
 - **Tạm dừng / Hủy lượt quét** có hiệu lực giữa các ảnh; không ngắt ngang inference đang chạy. Dữ liệu đã ghi vẫn được giữ.

@@ -6,6 +6,10 @@ Kiểm tra chạy trong đợt audit: `cargo test --locked` đạt **108 test**,
 
 ## Thành phần
 
+Thanh thư viện dùng chung (2026-12-10) mặc định thu gọn; mở **Quản lý thư viện** để truy cập đủ thao tác cũ. Phần quản lý được ẩn bằng `v-show`, giữ trạng thái và lượt xử lý; tiến độ, tạm dừng/hủy và lỗi không bị ẩn theo. Không đổi backend hoặc vòng đời thư viện.
+
+Cập nhật UI Khuôn mặt ngày **2026-12-10**: điều hướng theo tác vụ, hướng dẫn từng bước, trạng thái lựa chọn mặt rõ ràng và tùy chọn kỹ thuật thu gọn; giữ các lệnh IPC, thuật toán và ngưỡng mặc định. `npm.cmd run build` và [smoke-face-ui.mjs](../../desktop/scripts/smoke-face-ui.mjs) đạt với IPC giả lập trên Edge; đã xem screenshot các màn tìm/so sánh/nhóm và kiểm tra tràn ngang 800/1280 px. Chưa chạy lại native ONNX hoặc bộ cài cho thay đổi UI này. Các số kiểm thử Rust bên trên là kết quả audit 2026-12-09, không phải lần chạy mới.
+
 | Thành phần / trạng thái | Phạm vi đã có | Giới hạn hiện tại | Kiểm thử | Mã nguồn | Tài liệu | Còn lại |
 | --- | --- | --- | --- | --- | --- | --- |
 | AI models — có implementation | ONNX DINOv2 384 chiều, YuNet bbox/landmarks, SFace 128 chiều, CPU và 4 intra-op threads | Phụ thuộc file model đúng; chưa có model download manager | Hash cục bộ đã kiểm tra; inference thật có ghi nhận lịch sử, chưa chạy lại | [model.rs](../../src/model.rs), [YuNet](../../src/face_engine/yunet.rs), [SFace](../../src/face_engine/sface.rs) | [AI models](../architecture/AI_MODELS.md) | Pin nguồn OpenCV theo commit; xác minh lại upstream DINOv2; kiểm chứng đóng gói |

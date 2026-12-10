@@ -1,0 +1,14 @@
+{
+    "overrides": [
+        {
+            "files": "*.vue",
+            "options": {
+                "parser": "vue",
+                "printWidth": 120,
+                "tabWidth": 4,
+                "singleQuote": true,
+                "endOfLine": "auto"
+            }
+        }
+    ]
+}

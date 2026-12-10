@@ -35,6 +35,12 @@ __pycache__/
 # IDE
 .idea/
 .vscode/
+!/.vscode/
+/.vscode/*
+!/.vscode/settings.json
+!/desktop/.vscode/
+/desktop/.vscode/*
+!/desktop/.vscode/settings.json
 
 # OS
 .DS_Store

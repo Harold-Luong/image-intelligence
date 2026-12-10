@@ -4,6 +4,7 @@ import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import AppIcon from './AppIcon.vue';
 import FacePreview from './FacePreview.vue';
+import FaceSimilarityControl from './FaceSimilarityControl.vue';
 import { defaultFaceConfig, fileName, type FaceFolderProgress, type FaceFolderResult, type FaceResult, type FaceSearchImage, type FaceSearchResult } from '../faces';
 
 const props = defineProps<{ sharedDirectory?: string }>();
@@ -36,6 +37,7 @@ const thresholdValid = computed(() => Number.isFinite(threshold.value) && thresh
 const referencePending = computed(() => !!reference.value && (queryPath.value.trim() !== reference.value.source_path || JSON.stringify(config) !== JSON.stringify(reference.value.config)));
 const libraryPending = computed(() => !library.value || directory.value.trim() !== library.value.directory || JSON.stringify(config) !== JSON.stringify(library.value.config));
 const canSearch = computed(() => !loading.value && !busy.value && !!reference.value && !referencePending.value && queryIds.value.length > 0 && !!directory.value.trim() && configValid.value && thresholdValid.value);
+const nextStep = computed(() => loading.value ? 'Đang mở thư viện…' : !reference.value ? 'Chọn ảnh mẫu để bắt đầu.' : referencePending.value ? 'Tìm lại khuôn mặt trong ảnh mẫu để áp dụng thay đổi.' : !queryIds.value.length ? 'Chọn ảnh mẫu khác có khuôn mặt rõ hơn.' : !directory.value.trim() ? 'Chọn thư mục ảnh để tìm kiếm.' : !configValid.value || !thresholdValid.value ? 'Kiểm tra lại giá trị trong phần tùy chỉnh.' : `Sẵn sàng tìm ảnh có ít nhất một trong ${queryIds.value.length} khuôn mặt đã chọn.`);
 const resultPending = computed(() => !!result.value && (referencePending.value || libraryPending.value || result.value.query_id !== reference.value?.id || result.value.scan_id !== library.value?.scan_id || result.value.threshold !== threshold.value || result.value.exclude_query_image !== excludeQuery.value || [...result.value.query_face_ids].sort().join('|') !== [...queryIds.value].sort().join('|')));
 const pages = computed(() => Math.max(1, Math.ceil((result.value?.images.length || 0) / 24)));
 const images = computed(() => result.value?.images.slice((page.value-1)*24, page.value*24) || []);
@@ -118,29 +120,36 @@ async function cancel() {
 
 <template>
     <section class="face-search" aria-label="Tìm nhân vật trong thư viện">
+        <div class="face-task-intro"><h2>Tìm lại ảnh có người bạn muốn tìm</h2><p>Chỉ cần một ảnh mẫu rõ mặt. Ứng dụng sẽ tìm những ảnh có khuôn mặt giống trong thư viện.</p></div>
         <div class="face-search-setup">
             <article class="panel face-image-panel">
-                <div class="face-panel-heading"><h2>1. Chọn ảnh mẫu có nhân vật cần tìm</h2><button class="button secondary" :disabled="busy || loading" @click="pickQuery"><AppIcon name="image" />Chọn ảnh mẫu</button></div>
+                <div class="face-panel-heading"><h2><span class="face-step-number">1</span> Chọn ảnh mẫu</h2><button v-if="reference" class="button secondary" :disabled="busy || loading" @click="pickQuery"><AppIcon name="image" />Đổi ảnh mẫu</button></div>
+                <button v-if="!reference" class="face-picker face-query-picker" :disabled="busy || loading" @click="pickQuery"><AppIcon name="image" :size="40" /><strong>Chọn ảnh có người cần tìm</strong><span>Khuôn mặt sẽ được tìm tự động sau khi chọn ảnh.</span></button>
+                <FacePreview v-if="reference" :result="reference" :selected="queryIds" :boxes="true" :landmarks="false" :confidence="false" :indexes="true" @select="toggleFace" />
+                <details class="face-advanced"><summary>Dùng đường dẫn ảnh hoặc tìm lại khuôn mặt</summary>
                 <label for="face-search-query" class="field-note">Hoặc dán đường dẫn ảnh mẫu</label>
                 <input id="face-search-query" v-model="queryPath" class="face-search-path" :disabled="busy || loading" placeholder="Đường dẫn ảnh mẫu" />
                 <button class="button secondary" :disabled="busy || loading || !queryPath.trim() || !configValid" @click="detectReference">{{ reference ? 'Tìm lại mặt trong ảnh mẫu' : 'Tìm mặt trong ảnh mẫu' }}</button>
-                <FacePreview v-if="reference" :result="reference" :selected="selection" :boxes="true" :landmarks="false" :confidence="false" :indexes="true" @select="toggleFace" />
+                </details>
                 <p v-if="referencePending" class="pending-note field-note">Ảnh mẫu hoặc cách tìm mặt đã đổi. Nhấn Tìm lại mặt trong ảnh mẫu trước khi tìm trong thư viện.</p>
-                <p class="field-note">Bấm một hoặc nhiều mặt để chọn nhân vật. <strong>Không chọn mặt nào = tìm tất cả nhân vật trong ảnh mẫu.</strong> Ảnh kết quả chỉ cần chứa ít nhất một nhân vật phù hợp.</p>
-                <p v-if="reference" class="field-note">{{ selection.length ? `Đang chọn ${selection.length} mặt` : `Đang dùng tất cả ${validFaces.length} mặt hợp lệ` }} <button v-if="selection.length" class="text-button" :disabled="busy" @click="selection=[]">Dùng tất cả nhân vật</button></p>
-                <div class="face-cards face-search-query-faces"><button v-for="face in validFaces" :key="face.id" :class="['face-card', {chosen:selection.includes(face.id)}]" :aria-pressed="selection.includes(face.id)" :disabled="busy" @click="toggleFace(face.id)"><img v-if="face.thumbnail_path" :src="convertFileSrc(face.thumbnail_path)" :alt="`Mặt mẫu ${face.index}`" /><strong>Mặt #{{ face.index }} {{ selection.includes(face.id) ? '✓' : '' }}</strong></button></div>
+                <div class="face-selection-step"><h2><span class="face-step-number">2</span> Chọn người cần tìm</h2>
+                <p v-if="!reference" class="field-note">Các khuôn mặt sẽ xuất hiện ở đây sau khi chọn ảnh mẫu.</p>
+                <template v-else><p class="field-note">{{ selection.length ? `Đang dùng ${selection.length} khuôn mặt đã chọn.` : `Đang dùng tất cả ${validFaces.length} khuôn mặt.` }} Bấm một mặt để chỉ tìm người đó, rồi bấm thêm nếu cần. Bỏ lựa chọn cuối cùng sẽ dùng lại tất cả.</p><button v-if="selection.length" class="text-button" :disabled="busy" @click="selection=[]">Chọn tất cả khuôn mặt</button></template>
+                <div class="face-cards face-search-query-faces"><button v-for="face in validFaces" :key="face.id" :class="['face-card', {chosen:queryIds.includes(face.id)}]" :aria-pressed="queryIds.includes(face.id)" :disabled="busy" @click="toggleFace(face.id)"><img v-if="face.thumbnail_path" :src="convertFileSrc(face.thumbnail_path)" :alt="`Mặt mẫu ${face.index}`" /><strong>Mặt #{{ face.index }} {{ queryIds.includes(face.id) ? '✓' : '' }}</strong></button></div>
+                </div>
                 <p v-for="face in reference?.faces.filter(f=>f.error) || []" :key="face.id" class="field-note">Mặt #{{ face.index }} không dùng được: {{ face.error }}</p>
             </article>
             <article class="panel face-image-panel">
-                <h2>2. Chọn thư viện và tìm ảnh</h2>
+                <h2><span class="face-step-number">3</span> Tìm trong thư viện</h2>
                 <label for="face-search-directory" class="field-note">Thư mục ảnh — bao gồm thư mục con</label>
                 <input id="face-search-directory" v-model="directory" class="face-search-path" :disabled="busy || loading || !!props.sharedDirectory" placeholder="Chọn thư viện ảnh dùng chung ở phía trên" />
                 <div v-if="!props.sharedDirectory" class="face-actions"><button class="button secondary" :disabled="busy || loading" @click="pickDirectory"><AppIcon name="folder" />Chọn thư viện</button></div>
-                <div class="threshold-value"><label for="face-search-threshold">Mức giống nhau tối thiểu</label><output>{{ threshold.toFixed(3) }}</output></div>
-                <input id="face-search-threshold" v-model.number="threshold" type="range" min="0" max="1" step="0.001" :disabled="busy" aria-describedby="face-search-threshold-help" />
-                <div class="range-labels"><span>Thấp: tìm rộng hơn</span><span>Cao: phải giống hơn</span></div>
-                <p id="face-search-threshold-help" class="field-note">Giảm để lấy thêm ảnh; tăng nếu lẫn nhân vật khác. Mức 0.50 là điểm bắt đầu để thử. Đây là điểm so sánh, không phải tỷ lệ phần trăm.</p>
+                <p v-if="props.sharedDirectory" class="field-note">Đang dùng thư viện chung. Đổi thư mục tại thanh thư viện phía trên.</p>
+                <div class="face-search-submit"><p class="field-note" role="status">{{ nextStep }}</p><button class="button primary full-width" :disabled="!canSearch" @click="search()"><AppIcon name="search" />Tìm ảnh</button><p class="field-note">{{ libraryPending ? 'Lần đầu có thể lâu hơn vì cần tìm khuôn mặt trong thư viện.' : 'Thư viện đã sẵn sàng. Có thể tìm người khác mà không cần quét lại.' }}</p></div>
+                <details class="face-advanced"><summary>Điều chỉnh kết quả tìm kiếm</summary>
+                <FaceSimilarityControl id="face-search-threshold" v-model="threshold" label="Tìm rộng hay lọc kỹ?" help="Kéo sang trái nếu tìm thiếu ảnh, sang phải nếu lẫn người khác. Nhấn Tìm ảnh để áp dụng." :disabled="busy" />
                 <label class="face-search-check"><input v-model="excludeQuery" type="checkbox" :disabled="busy" /> Bỏ ảnh mẫu và các bản sao y hệt khỏi kết quả</label>
+                </details>
                 <details class="face-advanced"><summary>Khi tìm thiếu hoặc nhầm khuôn mặt</summary>
                     <label>Mức lọc khi tìm khuôn mặt<input v-model.number="config.threshold" type="number" min="0.3" max="0.95" step="0.01" :disabled="busy" /></label>
                     <p class="field-note">Giảm để tìm thêm mặt nhưng dễ nhận nhầm nền; tăng để lọc kỹ hơn nhưng có thể bỏ sót mặt. Khác với mức giống nhau: thay đổi này cần tìm lại mặt mẫu và quét lại thư viện.</p>
@@ -148,14 +157,12 @@ async function cancel() {
                     <label>Kích thước ảnh dùng để tìm mặt<select v-model.number="config.max_side" :disabled="busy"><option v-for="size in [320,640,1280,1920,2560,4096]" :key="size" :value="size">Cạnh dài {{ size }} px</option></select></label>
                     <p class="field-note">Tìm ở nhiều kích thước có thể giúp tìm thêm mặt nhỏ, nhưng mất thời gian hơn.</p>
                 </details>
-                <div class="face-actions"><button class="button primary" :disabled="!canSearch" @click="search()"><AppIcon name="search" />{{ libraryPending ? 'Quét thư viện và tìm nhân vật' : 'Tìm ảnh với các mặt đã chọn' }}</button><button v-if="library && !libraryPending" class="button secondary" :disabled="!canSearch" @click="search(true)">Quét lại thư viện và tìm</button></div>
-                <p class="field-note">Đổi mức giống nhau hoặc chọn lại nhân vật rồi nhấn tìm sẽ dùng thư viện đã quét, không phân tích lại ảnh. Sau khi thêm, sửa hoặc xóa ảnh, hãy quét lại thư viện.</p>
-                <p class="field-note">Tối đa 500 ảnh / 2.000 mặt mỗi lần quét. Dữ liệu phân tích được lưu trên máy; lần quét sau chỉ phân tích phần thiếu hoặc thay đổi. Không sửa hoặc di chuyển ảnh gốc.</p>
+                <details class="face-advanced"><summary>Quét lại thư viện và giới hạn xử lý</summary><p class="field-note">Sau khi thêm, sửa hoặc xóa ảnh, cập nhật thư viện chung phía trên rồi tìm lại. Có thể quét lại dữ liệu khuôn mặt bằng nút bên dưới.</p><button v-if="library && !libraryPending" class="button secondary" :disabled="!canSearch" @click="search(true)">Quét lại thư viện và tìm</button><p class="field-note">Tối đa 500 ảnh / 2.000 mặt mỗi lần quét. Dữ liệu phân tích được lưu trên máy; lần quét sau chỉ phân tích phần thiếu hoặc thay đổi. Không sửa hoặc di chuyển ảnh gốc.</p></details>
             </article>
         </div>
         <p v-if="error" class="error-banner" role="alert">{{ error }}</p><p v-if="notice" class="notice-banner" role="status">{{ notice }}</p>
         <div v-if="busy" class="panel face-folder-progress" role="status"><div class="face-panel-heading"><strong>{{ cancelling ? 'Đang dừng sau bước xử lý hiện tại…' : status }}</strong><button class="button secondary" :disabled="cancelling" @click="cancel">Hủy</button></div><progress v-if="progress?.total" :value="progress.processed" :max="progress.total" aria-label="Tiến độ quét thư viện" /><progress v-else aria-label="Đang xử lý" /><p v-if="progress" class="field-note">{{ progress.processed }} / {{ progress.total }} ảnh · {{ progress.faces }} mặt hợp lệ · {{ progress.failed }} ảnh lỗi</p></div>
-        <p v-if="library" class="field-note">Thư viện đã quét: {{ library.directory }} · {{ library.processed_images }}/{{ library.total_images }} ảnh đã xử lý · {{ library.faces.length }} mặt · {{ library.no_face_images.length }} ảnh không có mặt · {{ library.failed_images }} ảnh lỗi / {{ library.failed_faces }} mặt lỗi.</p>
+        <details v-if="library" class="face-advanced"><summary>Thông tin thư viện đã quét</summary><p class="field-note">{{ library.directory }} · {{ library.processed_images }}/{{ library.total_images }} ảnh đã xử lý · {{ library.faces.length }} mặt · {{ library.no_face_images.length }} ảnh không có mặt · {{ library.failed_images }} ảnh lỗi / {{ library.failed_faces }} mặt lỗi.</p></details>
         <p v-if="resultPending" class="pending-note">Thiết lập mới chưa áp dụng. Kết quả bên dưới thuộc lần tìm trước; nhấn tìm để cập nhật.</p>
         <section v-if="result" aria-label="Kết quả tìm nhân vật">
             <div class="face-panel-heading"><h2>{{ result.images.length }} ảnh phù hợp</h2><span class="badge">So sánh {{ result.query_face_ids.length }} mặt mẫu với {{ result.compared_faces }} mặt · {{ (result.elapsed_ms/1000).toFixed(2) }} giây</span></div>

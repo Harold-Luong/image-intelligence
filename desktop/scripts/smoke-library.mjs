@@ -13,6 +13,7 @@ try {
     const errors = []; page.on('pageerror', e => errors.push(String(e)));
     await page.reload();
     await page.waitForFunction(() => !!window.__TAURI_INTERNALS__);
+    await page.locator('.library-toggle').click();
     await page.getByRole('button', { name: /Chọn và quét thư mục|Đổi thư viện/, exact: true }).waitFor();
     await page.waitForFunction(() => !document.querySelector('.shared-library')?.getAttribute('aria-busy') || document.querySelector('.shared-library')?.getAttribute('aria-busy') === 'false');
     await page.waitForFunction(() => {

@@ -32,6 +32,8 @@ Các lệnh trên yêu cầu `models/dinov2-small.onnx` (hoặc biến môi trư
 
 Script smoke test trình duyệt tùy chọn kiểm tra ba chế độ UI, các tùy chọn loại trừ, xác thực giới hạn tùy chỉnh, xem trước, thao tác sử dụng ảnh kết quả làm ảnh mẫu tiếp theo, trạng thái bận, lỗi, kết quả trống, bố cục và đồng bộ giữa bộ quét/chỉ mục thông qua cầu nối Tauri giả lập. Khởi chạy `npm run dev` trong `desktop`, sau đó chạy `node scripts/smoke-retrieval.mjs` từ terminal thứ hai tại cùng thư mục. Script yêu cầu gói `playwright` được cài đặt bên ngoài và Edge (mặc định), hoặc đặt `BROWSER_CHANNEL=chromium` khi đã cài Chromium. `PLAYWRIGHT_MODULE` có thể trỏ đến URL tệp module ESM Playwright hiện có mà không cần thêm dependency vào dự án. Script này không thay thế kiểm thử IPC/suy luận native.
 
+Kiểm thử UI Khuôn mặt dùng cùng môi trường Playwright/Edge và Vite. Từ root, chạy `node desktop/scripts/smoke-face-ui.mjs`; có thể đặt `SMOKE_URL` nếu không dùng `http://localhost:1420`. Script giả lập IPC và ảnh SVG, kiểm tra chọn mặt, tìm/tái sử dụng/quét lại, phân trang, xem ảnh lớn, hủy/lỗi/kết quả trống, lớp đánh dấu, ba chế độ so sánh, loại/khôi phục, ảnh đã phân tích, nhóm lại, cache, bàn phím và tràn ngang ở 800/1280 px. Screenshot ghi vào `output/face-ui-*.png`. Không chạy model hay thay đổi ảnh thật; không thay thế kiểm thử native. Ngày 2026-12-10: script này và `npm.cmd run build` đã đạt trên Windows/Edge.
+
 Quay lại root để kiểm thử CLI. Chuẩn bị `IMG1` và `IMG2` theo [CLI](../guides/CLI.md), build release trước khi chạy trực tiếp executable. Các bài smoke test thủ công sau là kỳ vọng cần kiểm tra, không phải kết quả đã chạy:
 
 | Mã kiểm thử | Thao tác | Kết quả mong đợi |

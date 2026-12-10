@@ -27,11 +27,14 @@ watch(() => props.busy, value => { if (!value) void refresh(); });
 </script>
 
 <template>
-    <details class="panel face-advanced" style="margin-bottom: 16px">
-        <summary>Bộ nhớ đệm khuôn mặt · lưu trên máy qua các lần mở ứng dụng</summary>
+    <details class="panel face-advanced face-cache-settings">
+        <summary>Dữ liệu đã lưu và kiểm tra tệp</summary>
+        <p class="field-note">Ứng dụng giữ dữ liệu phân tích trên máy để những lần tìm sau nhanh hơn, kể cả khi mở lại ứng dụng.</p>
+        <details class="face-advanced"><summary>Thống kê kỹ thuật về bộ nhớ đệm</summary>
         <p v-if="status" class="field-note">{{ status.locations }} vị trí ảnh · {{ status.detection_sets }} kết quả phát hiện · {{ status.embeddings }} vector khuôn mặt · {{ status.candidates }} vùng ứng viên.</p>
         <p v-if="status" class="field-note">Trong phiên này: {{ status.counters.processed_hits }} lần dùng lại kết quả ảnh, {{ status.counters.candidate_hits }} lần dùng lại ứng viên, {{ status.counters.embedding_hits }} lần dùng lại vector. Số lần chạy YuNet: {{ status.counters.yunet_inferences }}; SFace: {{ status.counters.sface_inferences }}.</p>
-        <label><input type="checkbox" :checked="strict" :disabled="busy || loading" @change="verification" /> Kiểm tra lại nội dung file khi quét (SHA-256)</label>
+        </details>
+        <label><input type="checkbox" :checked="strict" :disabled="busy || loading" @change="verification" /> Kiểm tra kỹ nội dung tệp mỗi lần quét</label>
         <p class="field-note">Mặc định kiểm tra kích thước và thời gian sửa file. Bật kiểm tra nội dung nếu file có thể thay đổi mà vẫn giữ các thuộc tính này. Đổi ngưỡng sẽ dùng lại dữ liệu tương thích; chỉ phân tích phần còn thiếu.</p>
         <button class="button secondary" :disabled="busy || loading" @click="refresh">Cập nhật thống kê</button>
         <p v-if="error" class="error-banner" role="alert">{{ error }}</p>

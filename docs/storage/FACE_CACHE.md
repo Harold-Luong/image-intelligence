@@ -4,7 +4,7 @@
 
 Nguồn: [cache.rs](../../src/face_engine/cache.rs), [processing.rs](../../src/face_engine/processing.rs), [folder.rs](../../src/face_engine/folder.rs), [FaceCacheStatus.vue](../../desktop/src/components/FaceCacheStatus.vue). Migration/query SQL trong `cache.rs` là nguồn chi tiết cột và constraint.
 
-Desktop tự dùng cache bền vững khi phát hiện, so sánh, tìm nhân vật và nhóm khuôn mặt. Không cần thao tác bật cache. Trong màn **Khuôn mặt**, mở **Bộ nhớ đệm khuôn mặt** để xem số bản ghi và bộ đếm thực thi mô hình của phiên hiện tại.
+Desktop tự dùng cache bền vững khi phát hiện, so sánh, tìm nhân vật và nhóm khuôn mặt. Không cần thao tác bật cache. Ở cuối màn **Khuôn mặt**, mở **Dữ liệu đã lưu và kiểm tra tệp → Thống kê kỹ thuật về bộ nhớ đệm** để xem số bản ghi và bộ đếm thực thi mô hình của phiên hiện tại. Checkbox **Kiểm tra kỹ nội dung tệp mỗi lần quét** vẫn dùng SHA-256 (nhãn UI cập nhật ngày 2026-12-10).
 
 ## Dữ liệu và khóa
 

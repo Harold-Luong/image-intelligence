@@ -49,8 +49,9 @@ try {
         assert.equal(report.before.strict_verification, true);
     }
     await page.getByRole('button', { name: 'Khuôn mặt', exact: true }).click();
-    const details = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Bộ nhớ đệm khuôn mặt' }) });
-    await details.locator('summary').click();
+    const details = page.locator('.face-cache-settings');
+    await details.locator(':scope > summary').click();
+    await details.locator('details > summary').click();
     await details.getByRole('button', { name: 'Cập nhật thống kê' }).click();
     await page.waitForFunction(() => document.body.innerText.includes('Số lần chạy YuNet:'));
     await page.screenshot({ path: `output/face-cache-ui${warm ? '-warm' : ''}.png`, fullPage: true });

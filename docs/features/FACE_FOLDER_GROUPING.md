@@ -4,14 +4,14 @@
 
 Nguồn: [folder.rs](../../src/face_engine/folder.rs), [face_commands.rs](../../desktop/src-tauri/src/face_commands.rs), [FaceFolderGroups.vue](../../desktop/src/components/FaceFolderGroups.vue).
 
-Trên desktop, mở **Khuôn mặt → Nhóm theo thư mục**. Tính năng dùng YuNet để tìm khuôn mặt, căn chỉnh 112 × 112, rồi dùng SFace tạo đặc trưng 128 chiều. Chức năng này độc lập với phân nhóm toàn ảnh bằng DINOv2.
+Trên desktop, mở **Khuôn mặt → Nhóm ảnh theo người** (nhãn UI cập nhật ngày 2026-12-10). Tính năng gợi ý nhóm từ các khuôn mặt giống nhau, chưa xác nhận danh tính. Tính năng dùng YuNet để tìm khuôn mặt, căn chỉnh 112 × 112, rồi dùng SFace tạo đặc trưng 128 chiều; độc lập với phân nhóm toàn ảnh bằng DINOv2.
 
 ## Cách dùng
 
 1. Chọn thư viện ở **Thư viện ảnh dùng chung**. Khi có thư viện chung, ô đường dẫn của tab nhóm bị khóa theo nguồn đó; nếu chưa có, tab vẫn cho chọn/dán thư mục riêng.
-2. Nhấn **Quét và nhóm khuôn mặt**. Thư mục con cũng được duyệt; JPG/JPEG, PNG, WebP, BMP và TIFF được hỗ trợ. Một ảnh có nhiều mặt được xử lý theo từng mặt.
+2. Nhấn **Nhóm ảnh**. Thư mục con cũng được duyệt; JPG/JPEG, PNG, WebP, BMP và TIFF được hỗ trợ. Một ảnh có nhiều mặt được xử lý theo từng mặt.
 3. Xem các nhóm, tên ảnh và số thứ tự khuôn mặt. Chuyển **Xem khuôn mặt / Xem ảnh nguồn** hoặc bấm một ảnh để xem ảnh nguồn có đánh dấu mặt tương ứng.
-4. Điều chỉnh **Mức giống nhau để vào cùng nhóm**, rồi nhấn **Áp dụng mức nhóm mới**. Điểm cosine đã tính được giữ trong RAM nên không cần đọc lại ảnh nguồn hay chạy YuNet/SFace.
+4. Điều chỉnh **Gom rộng hay tách nhóm kỹ hơn?**, rồi nhấn **Cập nhật cách nhóm**. Điểm cosine đã tính được giữ trong RAM nên không cần đọc lại ảnh nguồn hay chạy YuNet/SFace. Nếu đổi thiết lập phát hiện trong **Khi tìm thiếu hoặc nhầm khuôn mặt**, dùng **Tìm lại mặt và nhóm ảnh** để áp dụng; UI nhắc rõ thay đổi nào chưa áp dụng.
 5. Khi có phát hiện sai, nhấn **Loại mặt này khỏi nhóm**. Mặt đã loại có thể được khôi phục trong phần tương ứng bên dưới.
 
 Mặc định chỉ hiển thị nhóm có mặt từ ít nhất hai ảnh nguồn. Bật **Hiện cả mặt chưa có nhóm từ ảnh khác** để xem các trường hợp còn lại. Ảnh không có khuôn mặt và lỗi đọc/xử lý được liệt kê riêng. Một ảnh có nhiều mặt có thể xuất hiện trong nhiều nhóm.

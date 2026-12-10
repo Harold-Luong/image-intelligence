@@ -19,6 +19,8 @@ Giữ các hướng kiến trúc và acceptance trong [roadmap gốc](../archive
 
 ## Các điều kiện xuyên suốt
 
+Kế hoạch UI riêng ngày 2026-12-10: [Phân nhóm chức năng và tổ chức lại điều hướng](FEATURE_NAVIGATION_REFACTOR.md). Tài liệu kiểm kê chức năng hiện có, đề xuất hai nhóm **Ảnh tổng thể / Nhân vật**, phân biệt trùng tên với lặp UI và chia phase P0–P5. Đây là thiết kế chưa triển khai; các phase này không thay thế hoặc đánh dấu hoàn thành các phase engine ở bảng trên.
+
 - Giữ xử lý ảnh/metadata cục bộ, version cache rõ, không trộn vector/model không tương thích.
 - Giữ ảnh nguồn trong các luồng phân tích; dọn bản trùng là ngoại lệ đã có xác nhận Recycle Bin, không có fallback xóa vĩnh viễn.
 - Production cần rà soát license phân phối model, resource paths, storage ghi được, installer và upgrade trên máy sạch. Hiện chưa nghiệm thu.
